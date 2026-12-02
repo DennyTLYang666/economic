@@ -2,15 +2,8 @@ name: 更新市場資料
 
 on:
   schedule:
+    # 每小時一次（UTC 週一～週五，刻意避開整點）。是否做日更由「決定模式」判斷。
     - cron: "3 0-23 * * 1-5"
-    # 台灣時間 = UTC+8，平日（台灣時間週一～週五白天、美股夜盤落在週一晚～週六凌晨）。
-    # 刻意錯開整點／半點（:07、:37）：GitHub 排程在整點附近最容易延遲。排程為盡力而為，可能晚幾分鐘。
-#    - cron: "7 23 * * 1-5"      # 07:07（週二～週六）美股收盤後：日更，寫入歷史
-#    - cron: "7,37 1-5 * * 1-5"  # 09:07–13:37 台股盤中（約每 30 分鐘）：快照
-#    - cron: "37 6 * * 1-5"      # 14:37 台股收盤後：日更，寫入歷史
-#    - cron: "37 13 * * 1-5"     # 21:37 美股盤前～開盤（夏令 21:30 開，冬令 22:30 開）：快照
-#    - cron: "7,37 14-15 * * 1-5" # 22:07–23:37 美股盤中：快照
-#    - cron: "7 16 * * 1-5"      # 00:07（週二～週六）美股盤中最後一次：快照；之後睡覺，到 07:07 再日更
   # 程式或設定一推上來就重抓資料（否則 Pages 會先用舊資料重新佈署）。
   # 只監看程式與設定；本流程自己推的 data/ 不在範圍內，而且用 GITHUB_TOKEN 推送本來就不會再觸發 workflow，所以不會無限循環。
   push:
@@ -47,18 +40,34 @@ jobs:
         with:
           python-version: "3.12"
 
+      # 排程可能延遲或整次被 GitHub 略過，所以不比對 cron 字串，改看「上一次日更有沒有跨過最近的日更時點」。
+      # 日更時點（UTC，週一～週五）：06:37＝沿用你原本的台股收盤後時點（實際在台灣 15:03 那次執行）、23:00＝台灣隔天 07:00。漏掉一次，下一次排程會自動補。
+      # data/site/meta.json 只有日更會 commit，所以它的時間就是上一次日更。
       - name: 決定模式
         id: mode
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "mode=${{ inputs.mode }}" >> "$GITHUB_OUTPUT"
+            mode="${{ inputs.mode }}"
           elif [ "${{ github.event_name }}" = "push" ]; then
-            echo "mode=daily" >> "$GITHUB_OUTPUT"          # 程式或設定更新：完整重抓
-          elif [ "${{ github.event.schedule }}" = "7 23 * * 1-5" ] || [ "${{ github.event.schedule }}" = "37 6 * * 1-5" ]; then
-            echo "mode=daily" >> "$GITHUB_OUTPUT"          # 每天兩次日更
+            mode=daily
           else
-            echo "mode=snapshot" >> "$GITHUB_OUTPUT"       # 其餘都是盤中快照
+            mode=$(python3 - <<'PY'
+          import json, datetime as dt
+          now = dt.datetime.now(dt.timezone.utc)
+          points = [(now - dt.timedelta(days=d)).replace(hour=h, minute=m, second=0, microsecond=0)
+                    for d in range(8) for h, m in ((6, 37), (23, 0))]
+          due = max(p for p in points if p <= now and p.weekday() < 5)
+          try:
+              with open("data/site/meta.json", encoding="utf-8") as f:
+                  last = dt.datetime.fromisoformat(json.load(f)["generated_at"])
+              print("daily" if last < due else "snapshot")
+          except Exception:
+              print("daily")
+          PY
+          )
           fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "本次模式：$mode"
 
       - name: 抓資料並產生網站資料
         env:
