@@ -121,7 +121,8 @@ def main(argv=None):
     full = not args.offline and (args.mode == "daily" or not fred)
     old_b = read_json(out / "re_brokers.json")
     plan_brokers = not args.offline and args.brokers != "no" and (
-        args.brokers == "yes" or (args.mode == "daily" and stale(old_b, timedelta(days=brokers.REFRESH_DAYS), now)))
+        args.brokers == "yes" or (args.mode == "daily" and (stale(old_b, timedelta(days=brokers.REFRESH_DAYS), now)
+                                                            or "geo" not in old_b)))  # 舊版檔案（還沒有分處所座標）視同過期
     prog = Progress(2 + (0 if args.offline else 6) + (1 if full else 0) + int(plan_funds) + 2 * int(plan_news) + int(plan_brokers))
     status, problems = {}, []
     src = {"yahoo": {"ok": 0, "fail": 0, "errors": []}, "fred": {"ok": 0, "fail": 0, "errors": []},
@@ -339,7 +340,10 @@ def main(argv=None):
             if old_n and len(bdoc["brokers"]) < old_n * 0.7:
                 raise SourceError("筆數從 %d 掉到 %d，先不更新" % (old_n, len(bdoc["brokers"])))
             docs["re_brokers"] = bdoc
-            src["brokers"].update(ok=True, updated=bdoc["updated"], count=bdoc["counts"]["brokers"], branches=bdoc["counts"]["branches"])
+            src["brokers"].update(ok=True, updated=bdoc["updated"], count=bdoc["counts"]["brokers"], branches=bdoc["counts"]["branches"],
+                                  branches_geo=bdoc["counts"]["branches_with_coords"], geo_version=bdoc["geo"]["source"]["version"])
+            if bdoc["geo"].get("error"):
+                problems.append("門牌座標：" + bdoc["geo"]["error"][:160])
         except (SourceError, ValueError, KeyError) as e:
             src["brokers"].update(ok=False, error=str(e)[:200])
             problems.append("經紀業名冊：" + str(e)[:160])

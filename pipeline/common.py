@@ -30,6 +30,7 @@ URLS = {
     # 不動產經紀業名冊（給 CRM 同業資料；見 pipeline/brokers.py）
     "BROKER_TY": "https://opendata.tycg.gov.tw/api/dataset/035c5823-7131-4a8c-8fed-d4e260e2872b/resource/2b60bbab-9291-4003-9f59-bf247b058866/download",
     "BROKER_MOI": "https://opdadm.moi.gov.tw/api/v1/no-auth/resource/api/dataset/7EBDF5C8-58E7-4393-8C7B-018CFE00642A/resource/21C19CB2-61BF-400C-9CD3-D9E3543BEFE5/download",
+    "ADDR_META": "https://data.gov.tw/api/v2/rest/dataset/157689",  # 桃園市門牌位置坐標（每月一期，下載網址每期不同）
     "BROKER_BRANCH": "https://opdadm.moi.gov.tw/api/v1/no-auth/resource/api/dataset/FB2CD39C-E39B-4CB8-92FF-FAACDD6F8FD0/resource/91823D5D-6686-4DFB-AC35-97776C3D279B/download",
     "FUND_NANSHAN": "https://ilp.nanshanlife.com.tw/w/custom/djjson/SearchProductJSON.djjson?P1=nanshan&P2=False&P3=False&P4=False&P5=0&P=0",
 }

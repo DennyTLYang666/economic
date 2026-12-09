@@ -5,15 +5,18 @@
   26477  桃園市合法不動產經紀業業者名冊：名稱、營業地址、電話、執業項目、狀態、TWD97 座標
   25114  內政部 不動產經紀業備查資料：統一編號、組織型態、加盟總部（品牌）、總公司地址
   127644 內政部 不動產經紀業設立分處所資料：直營連鎖在桃園的分店（店名、地址；沒有電話）
+  157689 桃園市門牌位置坐標資料：分處所只有地址，用門牌比對補座標（見 pipeline/addrgeo.py；失敗只是沒座標，不影響名冊）
 
 只輸出公司層級的公開營業資料；負責人姓名不輸出。
 名冊一個月才變動幾筆，日更時超過 REFRESH_DAYS 天才重抓；抓不到就保留上一版（加值資料，不讓整體失敗）。
 """
 import csv
 import io
-import math
 import re
+from collections import Counter
 
+from . import addrgeo
+from .addrgeo import twd97_to_wgs84
 from .common import SourceError, http_get, url
 
 REFRESH_DAYS = 7
@@ -37,24 +40,6 @@ ALIAS = {"二十一世紀不動產股份有限公司": "21世紀不動產", "中
          "台慶國際股份有限公司": "台慶不動產", "全國不動產經紀股份有限公司": "全國不動產", "二十一世紀不動產": "21世紀不動產"}
 
 
-def twd97_to_wgs84(x, y):
-    """TWD97 TM2（中央經線 121°）→ (緯度, 經度)"""
-    a, b, k0, dx = 6378137.0, 6356752.314245, 0.9999, 250000
-    lon0, e = math.radians(121), math.sqrt(1 - (b / a) ** 2)
-    x -= dx
-    mu = y / k0 / (a * (1 - e ** 2 / 4 - 3 * e ** 4 / 64 - 5 * e ** 6 / 256))
-    e1 = (1 - math.sqrt(1 - e ** 2)) / (1 + math.sqrt(1 - e ** 2))
-    fp = (mu + (3 * e1 / 2 - 27 * e1 ** 3 / 32) * math.sin(2 * mu) + (21 * e1 ** 2 / 16 - 55 * e1 ** 4 / 32) * math.sin(4 * mu)
-          + (151 * e1 ** 3 / 96) * math.sin(6 * mu) + (1097 * e1 ** 4 / 512) * math.sin(8 * mu))
-    e2 = (e * a / b) ** 2
-    c1, t1 = e2 * math.cos(fp) ** 2, math.tan(fp) ** 2
-    r1 = a * (1 - e ** 2) / (1 - e ** 2 * math.sin(fp) ** 2) ** 1.5
-    n1 = a / math.sqrt(1 - e ** 2 * math.sin(fp) ** 2)
-    d = x / (n1 * k0)
-    lat = fp - n1 * math.tan(fp) / r1 * (d * d / 2 - (5 + 3 * t1 + 10 * c1 - 4 * c1 ** 2 - 9 * e2) * d ** 4 / 24
-                                          + (61 + 90 * t1 + 298 * c1 + 45 * t1 ** 2 - 3 * c1 ** 2 - 252 * e2) * d ** 6 / 720)
-    lon = lon0 + (d - (1 + 2 * t1 + c1) * d ** 3 / 6 + (5 - 2 * c1 + 28 * t1 - 3 * c1 ** 2 + 8 * e2 + 24 * t1 ** 2) * d ** 5 / 120) / math.cos(fp)
-    return round(math.degrees(lat), 6), round(math.degrees(lon), 6)
 
 
 def brand_of(franchise, name):
@@ -100,7 +85,32 @@ def parse_csv(raw, key):
 
 
 def fetch():
-    return {k: parse_csv(http_get(url(k), timeout=60), k) for k, _, _ in DATASETS}
+    raw = {k: parse_csv(http_get(url(k), timeout=60), k) for k, _, _ in DATASETS}
+    try:
+        raw["ADDR"], raw["ADDR_VER"] = addrgeo.fetch()
+    except SourceError as e:
+        raw["ADDR"], raw["ADDR_ERR"] = None, str(e)[:200]
+    return raw
+
+
+def geocode_branches(branches, raw):
+    """分處所補座標；回傳 geo 狀態（寫進 doc["geo"]）"""
+    geo = {"source": {"id": addrgeo.DATASET, "name": addrgeo.NAME, "url": "https://data.gov.tw/dataset/" + addrgeo.DATASET,
+                      "version": raw.get("ADDR_VER")}, "ok": None, "error": raw.get("ADDR_ERR")}
+    hits = {}
+    if raw.get("ADDR"):
+        try:
+            hits = addrgeo.geocode([b["address"] for b in branches], raw["ADDR"])
+            geo["ok"] = True
+        except SourceError as e:
+            geo.update(ok=False, error=str(e)[:200])
+    elif geo["error"]:
+        geo["ok"] = False
+    for b in branches:
+        lat, lng, level = hits.get(b["address"], (None, None, None))
+        b.update(lat=lat, lng=lng, geo_level=level)
+    geo["levels"] = dict(Counter(b["geo_level"] or "沒有" for b in branches))
+    return geo
 
 
 def build(raw, now):
@@ -140,10 +150,13 @@ def build(raw, now):
                          "ubn": _s(n.get("BusinessAdministrationNumber")), "org_type": _s(n.get("organizational_type")),
                          "biz_items": _items(n.get("businessitems_real_estate_broking"), n.get("businessitems_rea1_estate_selling")),
                          "brand": brand, "kind": kind, "franchisor": franchisor})
+    geo = geocode_branches(branches, raw)
     brokers.sort(key=lambda b: (b["district"] or "", b["name"]))
     branches.sort(key=lambda b: (b["hq"], b["store"] or "", b["address"] or ""))
     return {"updated": now.isoformat(timespec="seconds"), "city": CITY, "license": LICENSE,
             "sources": [{"id": i, "name": nm, "url": "https://data.gov.tw/dataset/" + i, "rows": len(raw[k])} for k, i, nm in DATASETS],
             "counts": {"brokers": len(brokers), "branches": len(branches), "with_brand": sum(1 for b in brokers + branches if b["brand"]),
-                       "with_coords": sum(1 for b in brokers if b["lat"] is not None)},
+                       "with_coords": sum(1 for b in brokers if b["lat"] is not None),
+                       "branches_with_coords": sum(1 for b in branches if b["lat"] is not None)},
+            "geo": geo,
             "brokers": brokers, "branches": branches}

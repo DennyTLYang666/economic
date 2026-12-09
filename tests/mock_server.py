@@ -267,6 +267,15 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, json.dumps(twse_body(d)))
         if u.path == "/taifex":
             return self._send(200, json.dumps(taifex_rows(last_date)))
+        if u.path == "/addr/meta":  # 桃園市門牌位置坐標的 dataset API（兩期，取新的）；MOCK_ADDR_DOWN=1 回 500
+            if os.environ.get("MOCK_ADDR_DOWN"):
+                return self._send(500, "{}")
+            base = "http://127.0.0.1:%d" % self.server.server_address[1]
+            dist = [{"resourceDescription": "桃園市門牌位置坐標資料(115年9月)", "resourceDownloadUrl": base + "/addr/old"},
+                    {"resourceDescription": "桃園市門牌位置坐標資料(115年10月)", "resourceDownloadUrl": base + "/addr/csv"}]
+            return self._send(200, json.dumps({"result": {"distribution": dist}}, ensure_ascii=False))
+        if u.path == "/addr/csv":
+            return self._send(200, addr_csv().encode("utf-8-sig"), "text/csv; charset=utf-8")
         if u.path.startswith("/broker/"):  # 不動產經紀業名冊（假資料，全部虛構）；MOCK_BROKER_DOWN=1 回 500
             if os.environ.get("MOCK_BROKER_DOWN"):
                 return self._send(500, b"down", "text/plain")
@@ -357,11 +366,23 @@ def broker_csv(kind, n=320):
     return buf.getvalue()
 
 
+def addr_csv():
+    """虛構的門牌坐標：中壢區測試路 2、2之1（二樓）、10 號，與測試路 8 巷 3 號"""
+    head = "省市縣市代碼,鄉鎮市區代碼,村里,鄰,街路段,地區,巷,弄,號,橫座標,縱座標\n"
+    rows = ["68,6800200,測試里,001,測試路,,,,２號,268000.000,2760000.000",
+            "68,6800200,測試里,001,測試路,,,,２之１號二樓,268010.000,2760010.000",
+            "68,6800200,測試里,001,測試路,,,,１０號,268100.000,2760100.000",
+            "68,6800200,測試里,001,測試路,,８巷,,３號,268050.000,2760300.000",
+            "68,6800200,測試里,002,測試街,,,,１號,268120.000,2760150.000"]
+    return head + "\n".join(rows) + "\n"
+
+
 def env_for(srv):
     base = "http://127.0.0.1:%d" % srv.server_address[1]
     return {"ECO_URL_YAHOO": base + "/yahoo", "ECO_URL_FRED": base + "/fred", "ECO_URL_CALENDAR": base + "/cal/this",
             "ECO_URL_CALENDAR_NEXT": base + "/cal/next", "ECO_URL_NDC_META": base + "/ndc/meta", "ECO_URL_NEWS": base + "/news", "ECO_URL_POLYMARKET": base + "/poly", "ECO_URL_AI": base + "/ai",
             "ECO_URL_FUND_TLIFE": base + "/fund/tlife", "ECO_URL_TWSE_INST": base + "/twse", "ECO_URL_ESUN_FX": base + "/esun", "ECO_URL_TAIFEX_FUT": base + "/taifex", "ECO_URL_FUND_NANSHAN": base + "/fund/nanshan",
+            "ECO_URL_ADDR_META": base + "/addr/meta",
             "ECO_URL_BROKER_TY": base + "/broker/ty", "ECO_URL_BROKER_MOI": base + "/broker/moi", "ECO_URL_BROKER_BRANCH": base + "/broker/branch"}
 
 
