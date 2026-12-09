@@ -16,7 +16,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import bankfx, build, chips, events, fetch, funds, news, newsfeed, outlook, ratesprob
+from . import bankfx, brokers, build, chips, events, fetch, funds, news, newsfeed, outlook, ratesprob
 from .common import ROOT, TZ, SourceError, atomic_write, load_series, merge_bars, save_series, write_pair
 
 MIN_OK_RATIO = 0.5  # 報價成功的標的低於這個比例，視為整體失敗，不更新網站
@@ -85,6 +85,7 @@ def main(argv=None):
     ap.add_argument("--pause", type=float, default=0.25, help="每次請求之間的間隔秒數")
     ap.add_argument("--news", choices=("auto", "yes", "no"), default="auto")
     ap.add_argument("--funds", choices=("auto", "yes", "no"), default="auto")
+    ap.add_argument("--brokers", choices=("auto", "yes", "no"), default="auto", help="不動產經紀業名冊：auto＝日更且超過 %d 天才抓" % brokers.REFRESH_DAYS)
     args = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -118,11 +119,15 @@ def main(argv=None):
     plan_funds = not args.offline and args.funds != "no" and (args.funds == "yes" or args.mode == "daily" or not old_f)
     plan_news = not args.offline and args.news != "no" and (args.news == "yes" or args.mode == "daily" or not old_n or stale(old_n, NEWS_MAX_AGE, now))
     full = not args.offline and (args.mode == "daily" or not fred)
-    prog = Progress(2 + (0 if args.offline else 6) + (1 if full else 0) + int(plan_funds) + 2 * int(plan_news))
+    old_b = read_json(out / "re_brokers.json")
+    plan_brokers = not args.offline and args.brokers != "no" and (
+        args.brokers == "yes" or (args.mode == "daily" and stale(old_b, timedelta(days=brokers.REFRESH_DAYS), now)))
+    prog = Progress(2 + (0 if args.offline else 6) + (1 if full else 0) + int(plan_funds) + 2 * int(plan_news) + int(plan_brokers))
     status, problems = {}, []
     src = {"yahoo": {"ok": 0, "fail": 0, "errors": []}, "fred": {"ok": 0, "fail": 0, "errors": []},
            "calendar": {"ok": False, "error": None, "note": None}, "news": {"ok": None, "errors": 0},
-           "funds": {"ok": None, "errors": []}, "rates": {"ok": None}}
+           "funds": {"ok": None, "errors": []}, "rates": {"ok": None},
+           "brokers": {"ok": None, "error": None, "updated": (old_b or {}).get("updated")}}
 
     auto_events = read_json(sdir / "calendar_cache.json") or []
     if not isinstance(auto_events, list):
@@ -324,6 +329,20 @@ def main(argv=None):
         except SourceError as e:
             src["newsfeed"] = {"ok": False, "errors": 1}
             log("[提醒] 新聞彙整失敗，沿用上一版：%s" % str(e)[:120])
+
+    # ---------- 不動產經紀業名冊（給 CRM；加值資料：失敗保留上一版） ----------
+    if plan_brokers:
+        prog.stage("不動產經紀業名冊（桃園市）", len(brokers.DATASETS))
+        try:
+            bdoc = brokers.build(brokers.fetch(), now)
+            old_n = len((old_b or {}).get("brokers") or [])
+            if old_n and len(bdoc["brokers"]) < old_n * 0.7:
+                raise SourceError("筆數從 %d 掉到 %d，先不更新" % (old_n, len(bdoc["brokers"])))
+            docs["re_brokers"] = bdoc
+            src["brokers"].update(ok=True, updated=bdoc["updated"], count=bdoc["counts"]["brokers"], branches=bdoc["counts"]["branches"])
+        except (SourceError, ValueError, KeyError) as e:
+            src["brokers"].update(ok=False, error=str(e)[:200])
+            problems.append("經紀業名冊：" + str(e)[:160])
 
     prog.stage("寫入檔案")
     for name, obj in docs.items():

@@ -267,6 +267,10 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, json.dumps(twse_body(d)))
         if u.path == "/taifex":
             return self._send(200, json.dumps(taifex_rows(last_date)))
+        if u.path.startswith("/broker/"):  # 不動產經紀業名冊（假資料，全部虛構）；MOCK_BROKER_DOWN=1 回 500
+            if os.environ.get("MOCK_BROKER_DOWN"):
+                return self._send(500, b"down", "text/plain")
+            return self._send(200, broker_csv(u.path.rsplit("/", 1)[1]).encode("utf-8-sig"), "text/csv; charset=utf-8")
         if u.path == "/fred":
             c = fred_csv((q.get("id") or [""])[0], (q.get("cosd") or [""])[0])
             return self._send(404, "not found") if c is None else self._send(200, c, "text/csv")
@@ -329,11 +333,36 @@ def start(port=0):
     return srv
 
 
+def broker_csv(kind, n=320):
+    """虛構的經紀業名冊：n 家桃園業者，第 0 家加盟住商、第 1 家座標壞掉；分處所 2 筆（1 筆外縣市總公司）。"""
+    import csv as _csv, io as _io
+    buf = _io.StringIO()
+    if kind == "ty":
+        w = _csv.writer(buf)
+        w.writerow(["省市縣市名稱", "鄉鎮市區名稱", "登錄號碼", "經紀業名稱", "經紀業地址", "電話", "執業項目_代銷", "執業項目_仲介", "執業狀態", "許可狀態", "TWD97-X坐標", "TWD97-Y坐標"])
+        for i in range(n):
+            w.writerow(["桃園市", ("桃園區", "中壢區")[i % 2], "M%04d" % i, "測試%03d不動產有限公司" % i, "桃園市桃園區測試路%d號" % i, "03-000 %04d" % i,
+                        "N", "Y", "執業中", "許可有效", "" if i == 1 else "282011.822", "x" if i == 1 else "2765767.49"])
+    elif kind == "moi":
+        w = _csv.writer(buf)
+        w.writerow(["Name_of_Broking_Agency", "location", "organizational_type", "BusinessAdministrationNumber", "Franchising_Name_of_franchising_company",
+                    "businessitems_real_estate_broking", "businessitems_rea1_estate_selling"])
+        w.writerow(["測試000不動產有限公司", "桃園市桃園區測試路0號", "公司", "00000000", "住商實業股份有限公司(住商不動產)", "Y", "N"])
+        w.writerow(["信義房屋股份有限公司", "臺北市信義區測試路1號", "公司", "11111111", "", "Y", "N"])
+    else:
+        w = _csv.writer(buf)
+        w.writerow(["Name_of_Broking_Agency", "City_of_Location", "CountyCode_Location", "Name_of_Branches", "Date_of_ Establishment", "Location", "Create_Year_And_Month"])
+        w.writerow(["信義房屋股份有限公司", "桃園市", "68000", "測試店", "20200101", "桃園市中壢區測試路2號", "113-01"])
+        w.writerow(["信義房屋股份有限公司", "臺北市", "63000", "台北店", "20200101", "臺北市信義區測試路3號", "113-01"])
+    return buf.getvalue()
+
+
 def env_for(srv):
     base = "http://127.0.0.1:%d" % srv.server_address[1]
     return {"ECO_URL_YAHOO": base + "/yahoo", "ECO_URL_FRED": base + "/fred", "ECO_URL_CALENDAR": base + "/cal/this",
             "ECO_URL_CALENDAR_NEXT": base + "/cal/next", "ECO_URL_NDC_META": base + "/ndc/meta", "ECO_URL_NEWS": base + "/news", "ECO_URL_POLYMARKET": base + "/poly", "ECO_URL_AI": base + "/ai",
-            "ECO_URL_FUND_TLIFE": base + "/fund/tlife", "ECO_URL_TWSE_INST": base + "/twse", "ECO_URL_ESUN_FX": base + "/esun", "ECO_URL_TAIFEX_FUT": base + "/taifex", "ECO_URL_FUND_NANSHAN": base + "/fund/nanshan"}
+            "ECO_URL_FUND_TLIFE": base + "/fund/tlife", "ECO_URL_TWSE_INST": base + "/twse", "ECO_URL_ESUN_FX": base + "/esun", "ECO_URL_TAIFEX_FUT": base + "/taifex", "ECO_URL_FUND_NANSHAN": base + "/fund/nanshan",
+            "ECO_URL_BROKER_TY": base + "/broker/ty", "ECO_URL_BROKER_MOI": base + "/broker/moi", "ECO_URL_BROKER_BRANCH": base + "/broker/branch"}
 
 
 if __name__ == "__main__":
