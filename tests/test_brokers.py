@@ -90,6 +90,12 @@ class Geo(unittest.TestCase):
 
 
 class Pipeline(Base):
+    def test_download_budget(self):
+        link = self.env["ECO_URL_ADDR_META"].replace("/addr/meta", "/addr/csv")
+        self.assertTrue(addrgeo.download(link).decode("utf-8-sig").startswith("省市縣市代碼"))
+        with self.assertRaises(SourceError):
+            addrgeo.download(link, budget=-1)
+
     def test_daily_writes_and_keeps_old_on_failure(self):
         self.go("--mode", "daily", "--news", "no", "--funds", "no")
         d = self.doc("re_brokers")

@@ -18,9 +18,12 @@ import io
 import json
 import math
 import re
+import time
+import urllib.error
+import urllib.request
 from statistics import median
 
-from .common import SourceError, http_get, url
+from .common import UA, SourceError, http_get, url
 
 DATASET = "157689"
 NAME = "桃園市門牌位置坐標資料"
@@ -118,9 +121,31 @@ def latest(meta_raw):
     return best["resourceDownloadUrl"], ("%d年%d月" % (y, mo) if y else best.get("resourceDescription") or "")
 
 
+MAX_SECONDS = 420  # 整份門牌檔（約 95 MB）下載總時間上限。2026-12-10 在 GitHub Actions 實測約 4 分鐘；超過就這次略過座標，不拖垮整個更新（job 上限 15 分鐘，平常約 2.5 分）
+
+
+def download(link, budget=MAX_SECONDS):
+    """分段讀，累計超過 budget 秒就放棄（http_get 的 timeout 只管單次讀取，管不住總時間）"""
+    t0 = time.monotonic()
+    req = urllib.request.Request(link, headers={"User-Agent": UA, "Accept": "*/*"})
+    buf = bytearray()
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            while True:
+                chunk = r.read(1 << 20)
+                if not chunk:
+                    break
+                buf += chunk
+                if time.monotonic() - t0 > budget:
+                    raise SourceError("門牌檔下載超過 %d 秒（已下載 %d MB），這次略過分處所座標" % (budget, len(buf) >> 20))
+    except (urllib.error.URLError, OSError) as e:
+        raise SourceError("門牌檔下載失敗：%s" % getattr(e, "reason", e))
+    return bytes(buf)
+
+
 def fetch():
     link, ver = latest(http_get(url("ADDR_META"), timeout=60))
-    return http_get(link, timeout=300), ver
+    return download(link), ver
 
 
 def geocode(addrs, raw):
