@@ -1,0 +1,113 @@
+# -*- coding: utf-8 -*-
+"""天氣預報（給 CRM 排拜訪用；2026-12-13 新增）→ data/site/weather.json／.js
+
+來源：Open-Meteo（https://open-meteo.com/，免金鑰、CC BY 4.0，須標示來源）。
+  - 是數值模式預報（多個氣象模式整合），**不是中央氣象署的官方預報**；畫面要照實標示。
+  - 一次請求帶全部地點（經緯度用逗號串），回傳一個地點一筆。
+地點在 config/weather.json（預設桃園市 13 區，座標是區的大約中心；預報網格約數公里，夠用來判斷要不要帶傘、改天去）。
+
+輸出（每個地點、每天）：
+  text 天氣（WMO 代碼轉中文）、tmax／tmin 最高／最低溫、pop 最高降雨機率（%）、rain_mm 雨量、wind_max 最大風速（km/h）、
+  am_pop／pm_pop 上午（08–12 時）／下午（12–18 時）最高降雨機率 → 排拜訪時看上午還是下午比較好。
+失敗時呼叫端保留上一版檔案（updated 時間不變，CRM 依時間標示「過期」）。
+"""
+from datetime import datetime
+import json
+
+from .common import SourceError, http_get, url
+
+DEFAULT = {
+    "enabled": True,
+    "area": "桃園市",
+    "forecast_days": 7,
+    "locations": [],
+}
+
+# WMO 天氣代碼 → 中文（Open-Meteo 文件的代碼表）
+WMO = {
+    0: "晴", 1: "大致晴朗", 2: "多雲", 3: "陰",
+    45: "霧", 48: "霧（結霜）",
+    51: "毛毛雨", 53: "毛毛雨", 55: "毛毛雨（較密）", 56: "凍毛毛雨", 57: "凍毛毛雨",
+    61: "小雨", 63: "中雨", 65: "大雨", 66: "凍雨", 67: "凍雨",
+    71: "小雪", 73: "中雪", 75: "大雪", 77: "霰",
+    80: "短暫陣雨", 81: "陣雨", 82: "強陣雨", 85: "陣雪", 86: "強陣雪",
+    95: "雷雨", 96: "雷雨（冰雹）", 99: "強雷雨（冰雹）",
+}
+DAILY = "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max"
+HOURLY = "precipitation_probability"
+SLOTS = {"am_pop": (8, 12), "pm_pop": (12, 18)}  # 上午 08:00–11:59、下午 12:00–17:59
+
+
+def load_cfg(doc):
+    cfg = dict(DEFAULT, **(doc or {}))
+    locs = [l for l in cfg.get("locations") or [] if l.get("id") and isinstance(l.get("lat"), (int, float)) and isinstance(l.get("lon"), (int, float))]
+    cfg["locations"] = locs
+    cfg["forecast_days"] = max(1, min(int(cfg.get("forecast_days") or 7), 16))
+    return cfg
+
+
+def request_url(cfg):
+    lat = ",".join("%.4f" % l["lat"] for l in cfg["locations"])
+    lon = ",".join("%.4f" % l["lon"] for l in cfg["locations"])
+    return ("%s?latitude=%s&longitude=%s&daily=%s&hourly=%s&timezone=Asia%%2FTaipei&forecast_days=%d"
+            % (url("WEATHER"), lat, lon, DAILY, HOURLY, cfg["forecast_days"]))
+
+
+def fetch(cfg):
+    if not cfg["locations"]:
+        raise SourceError("config/weather.json 沒有地點")
+    raw = json.loads(http_get(request_url(cfg), timeout=30).decode("utf-8"))
+    return raw if isinstance(raw, list) else [raw]  # 只有一個地點時 Open-Meteo 回單一物件
+
+
+def _num(v, nd=1):
+    return round(v, nd) if isinstance(v, (int, float)) else None
+
+
+def _slots(hourly):
+    """每天上午／下午的最高降雨機率：{日期: {am_pop, pm_pop}}"""
+    out = {}
+    for t, p in zip(hourly.get("time") or [], hourly.get(HOURLY) or []):
+        if not isinstance(p, (int, float)) or len(t) < 13:
+            continue
+        d, h = t[:10], int(t[11:13])
+        for k, (a, b) in SLOTS.items():
+            if a <= h < b:
+                cur = out.setdefault(d, {}).get(k)
+                out[d][k] = p if cur is None else max(cur, p)
+    return out
+
+
+def build(cfg, raw, now):
+    if len(raw) != len(cfg["locations"]):
+        raise SourceError("地點數不符：要 %d 個，回 %d 個" % (len(cfg["locations"]), len(raw)))
+    locs = []
+    for loc, r in zip(cfg["locations"], raw):
+        d = r.get("daily") or {}
+        times = d.get("time") or []
+        if not times:
+            raise SourceError("%s 沒有每日預報" % loc["id"])
+        slots = _slots(r.get("hourly") or {})
+        days = []
+        for i, t in enumerate(times):
+            g = lambda k: (d.get(k) or [None] * len(times))[i]
+            code = g("weather_code")
+            day = {"date": t, "code": code, "text": WMO.get(code, "—"), "tmax": _num(g("temperature_2m_max")), "tmin": _num(g("temperature_2m_min")),
+                   "pop": _num(g("precipitation_probability_max"), 0), "rain_mm": _num(g("precipitation_sum")), "wind_max": _num(g("wind_speed_10m_max"), 0)}
+            day.update({k: _num(v, 0) for k, v in slots.get(t, {}).items()})
+            days.append(day)
+        locs.append({"id": loc["id"], "lat": loc["lat"], "lon": loc["lon"], "days": days})
+    return {
+        "updated": now.isoformat(timespec="seconds"),
+        "area": cfg["area"],
+        "tz": "Asia/Taipei",
+        "source": {"name": "Open-Meteo", "url": "https://open-meteo.com/", "license": "CC BY 4.0",
+                   "note": "數值模式預報，不是中央氣象署官方預報；颱風、豪雨等請以氣象署為準"},
+        "fields": {"pop": "當天最高降雨機率 %", "am_pop": "上午 08–12 時最高降雨機率 %", "pm_pop": "下午 12–18 時最高降雨機率 %",
+                   "rain_mm": "當天雨量 mm", "wind_max": "最大風速 km/h", "tmax": "最高溫 °C", "tmin": "最低溫 °C"},
+        "locations": locs,
+    }
+
+
+def refresh(cfg, now):
+    return build(cfg, fetch(cfg), now)

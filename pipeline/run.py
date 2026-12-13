@@ -16,7 +16,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import bankfx, brokers, build, chips, events, fetch, funds, news, newsfeed, outlook, ratesprob
+from . import bankfx, brokers, build, chips, events, fetch, funds, news, newsfeed, outlook, ratesprob, weather
 from .common import ROOT, TZ, SourceError, atomic_write, load_series, merge_bars, save_series, write_pair
 
 MIN_OK_RATIO = 0.5  # 報價成功的標的低於這個比例，視為整體失敗，不更新網站
@@ -123,12 +123,16 @@ def main(argv=None):
     plan_brokers = not args.offline and args.brokers != "no" and (
         args.brokers == "yes" or (args.mode == "daily" and (stale(old_b, timedelta(days=brokers.REFRESH_DAYS), now)
                                                             or "geo" not in old_b)))  # 舊版檔案（還沒有分處所座標）視同過期
-    prog = Progress(2 + (0 if args.offline else 6) + (1 if full else 0) + int(plan_funds) + 2 * int(plan_news) + int(plan_brokers))
+    wcfg = weather.load_cfg(read_json(root / "config" / "weather.json"))
+    plan_weather = not args.offline and wcfg.get("enabled") is not False and bool(wcfg["locations"])  # 每次都抓（只有 1 個請求）
+    old_w = read_json(out / "weather.json")
+    prog = Progress(2 + (0 if args.offline else 6) + (1 if full else 0) + int(plan_funds) + 2 * int(plan_news) + int(plan_brokers) + int(plan_weather))
     status, problems = {}, []
     src = {"yahoo": {"ok": 0, "fail": 0, "errors": []}, "fred": {"ok": 0, "fail": 0, "errors": []},
            "calendar": {"ok": False, "error": None, "note": None}, "news": {"ok": None, "errors": 0},
            "funds": {"ok": None, "errors": []}, "rates": {"ok": None},
-           "brokers": {"ok": None, "error": None, "updated": (old_b or {}).get("updated")}}
+           "brokers": {"ok": None, "error": None, "updated": (old_b or {}).get("updated")},
+           "weather": {"ok": None, "error": None, "updated": (old_w or {}).get("updated")}}
 
     auto_events = read_json(sdir / "calendar_cache.json") or []
     if not isinstance(auto_events, list):
@@ -347,6 +351,17 @@ def main(argv=None):
         except (SourceError, ValueError, KeyError) as e:
             src["brokers"].update(ok=False, error=str(e)[:200])
             problems.append("經紀業名冊：" + str(e)[:160])
+
+    # ---------- 天氣預報（給 CRM 排拜訪；加值資料：失敗保留上一版，updated 不變，CRM 依時間標示過期） ----------
+    if plan_weather:
+        prog.stage("天氣預報（Open-Meteo）")
+        try:
+            wdoc = weather.refresh(wcfg, now)
+            docs["weather"] = wdoc
+            src["weather"].update(ok=True, updated=wdoc["updated"], locations=len(wdoc["locations"]), days=len(wdoc["locations"][0]["days"]))
+        except (SourceError, ValueError, KeyError, TypeError) as e:
+            src["weather"].update(ok=False, error=str(e)[:200])
+            problems.append("天氣預報：" + str(e)[:160])
 
     prog.stage("寫入檔案")
     for name, obj in docs.items():

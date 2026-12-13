@@ -276,6 +276,16 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, json.dumps({"result": {"distribution": dist}}, ensure_ascii=False))
         if u.path == "/addr/csv":
             return self._send(200, addr_csv().encode("utf-8-sig"), "text/csv; charset=utf-8")
+        if u.path == "/weather":  # 天氣預報（Open-Meteo 格式，假資料）；地點幾個就回幾筆；MOCK_WEATHER_DOWN=1 回 500
+            if os.environ.get("MOCK_WEATHER_DOWN"):
+                return self._send(500, b"down", "text/plain")
+            n = len((q.get("latitude") or [""])[0].split(","))
+            days = int((q.get("forecast_days") or ["7"])[0])
+            dates = ["2026-12-%02d" % (13 + i) for i in range(days)]
+            one = {"daily": {"time": dates, "weather_code": [61] * days, "temperature_2m_max": [20.0] * days, "temperature_2m_min": [15.0] * days,
+                             "precipitation_probability_max": [80] * days, "precipitation_sum": [2.0] * days, "wind_speed_10m_max": [12.0] * days},
+                   "hourly": {"time": ["%sT%02d:00" % (d, h) for d in dates for h in range(24)], "precipitation_probability": [h * 3 for d in dates for h in range(24)]}}
+            return self._send(200, json.dumps([one] * n if n > 1 else one))
         if u.path.startswith("/broker/"):  # 不動產經紀業名冊（假資料，全部虛構）；MOCK_BROKER_DOWN=1 回 500
             if os.environ.get("MOCK_BROKER_DOWN"):
                 return self._send(500, b"down", "text/plain")
@@ -383,7 +393,8 @@ def env_for(srv):
             "ECO_URL_CALENDAR_NEXT": base + "/cal/next", "ECO_URL_NDC_META": base + "/ndc/meta", "ECO_URL_NEWS": base + "/news", "ECO_URL_POLYMARKET": base + "/poly", "ECO_URL_AI": base + "/ai",
             "ECO_URL_FUND_TLIFE": base + "/fund/tlife", "ECO_URL_TWSE_INST": base + "/twse", "ECO_URL_ESUN_FX": base + "/esun", "ECO_URL_TAIFEX_FUT": base + "/taifex", "ECO_URL_FUND_NANSHAN": base + "/fund/nanshan",
             "ECO_URL_ADDR_META": base + "/addr/meta",
-            "ECO_URL_BROKER_TY": base + "/broker/ty", "ECO_URL_BROKER_MOI": base + "/broker/moi", "ECO_URL_BROKER_BRANCH": base + "/broker/branch"}
+            "ECO_URL_BROKER_TY": base + "/broker/ty", "ECO_URL_BROKER_MOI": base + "/broker/moi", "ECO_URL_BROKER_BRANCH": base + "/broker/branch",
+            "ECO_URL_WEATHER": base + "/weather"}
 
 
 if __name__ == "__main__":
