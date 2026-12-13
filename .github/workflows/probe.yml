@@ -1,0 +1,19 @@
+name: 驗證資料來源
+
+# 手動執行：檢查證交所三大法人、期交所夜盤的真實格式（只印出結果，不寫入任何檔案）。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pipeline.probe
