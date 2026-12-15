@@ -1,1 +1,1 @@
-window.ECO_JSONP&&window.ECO_JSONP("data/site/news-archive/index.json",{"updated":"2026-12-14T21:21:36+08:00","months":[{"m":"2026-12","n":1014,"hot":42},{"m":"2026-11","n":1229,"hot":40},{"m":"2026-10","n":8,"hot":0}]});
+window.ECO_JSONP&&window.ECO_JSONP("data/site/news-archive/index.json",{"updated":"2026-12-15T19:16:41+08:00","months":[{"m":"2026-12","n":1151,"hot":51},{"m":"2026-11","n":1229,"hot":40},{"m":"2026-10","n":8,"hot":0}]});
