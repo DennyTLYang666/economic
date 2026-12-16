@@ -16,7 +16,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import bankfx, brokers, build, chips, events, fetch, funds, news, newsfeed, outlook, ratesprob, weather
+from . import bankfx, brokers, build, chips, events, fetch, funds, news, newsfeed, outlook, poi, ratesprob, weather
 from .common import ROOT, TZ, SourceError, atomic_write, load_series, merge_bars, save_series, write_pair
 
 MIN_OK_RATIO = 0.5  # 報價成功的標的低於這個比例，視為整體失敗，不更新網站
@@ -86,6 +86,7 @@ def main(argv=None):
     ap.add_argument("--news", choices=("auto", "yes", "no"), default="auto")
     ap.add_argument("--funds", choices=("auto", "yes", "no"), default="auto")
     ap.add_argument("--brokers", choices=("auto", "yes", "no"), default="auto", help="不動產經紀業名冊：auto＝日更且超過 %d 天才抓" % brokers.REFRESH_DAYS)
+    ap.add_argument("--poi", choices=("auto", "yes", "no"), default="auto", help="地圖機能（OSM）：auto＝日更時補抓過期或沒抓過的格子（每次有上限）")
     args = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -126,13 +127,19 @@ def main(argv=None):
     wcfg = weather.load_cfg(read_json(root / "config" / "weather.json"))
     plan_weather = not args.offline and wcfg.get("enabled") is not False and bool(wcfg["locations"])  # 每次都抓（只有 1 個請求）
     old_w = read_json(out / "weather.json")
-    prog = Progress(2 + (0 if args.offline else 6) + (1 if full else 0) + int(plan_funds) + 2 * int(plan_news) + int(plan_brokers) + int(plan_weather))
+    pcfg = poi.load_cfg(read_json(root / "config" / "poi.json"))
+    plan_poi = (not args.offline and args.poi != "no" and pcfg["enabled"] is not False and bool(pcfg["regions"])
+                and (args.poi == "yes" or args.mode == "daily"))  # 盤中快照不抓（只佈署上一次日更的結果）
+    old_p = poi.read_index(poi.out_dir(out))
+    prog = Progress(2 + (0 if args.offline else 6) + (1 if full else 0) + int(plan_funds) + 2 * int(plan_news) + int(plan_brokers) + int(plan_weather)
+                    + int(plan_poi))
     status, problems = {}, []
     src = {"yahoo": {"ok": 0, "fail": 0, "errors": []}, "fred": {"ok": 0, "fail": 0, "errors": []},
            "calendar": {"ok": False, "error": None, "note": None}, "news": {"ok": None, "errors": 0},
            "funds": {"ok": None, "errors": []}, "rates": {"ok": None},
            "brokers": {"ok": None, "error": None, "updated": (old_b or {}).get("updated")},
-           "weather": {"ok": None, "error": None, "updated": (old_w or {}).get("updated")}}
+           "weather": {"ok": None, "error": None, "updated": (old_w or {}).get("updated")},
+           "poi": {"ok": None, "error": None, "updated": (old_p or {}).get("updated"), "summary": (old_p or {}).get("summary")}}
 
     auto_events = read_json(sdir / "calendar_cache.json") or []
     if not isinstance(auto_events, list):
@@ -362,6 +369,21 @@ def main(argv=None):
         except (SourceError, ValueError, KeyError, TypeError) as e:
             src["weather"].update(ok=False, error=str(e)[:200])
             problems.append("天氣預報：" + str(e)[:160])
+
+    # ---------- 地圖機能（OSM POI，給 CRM；加值資料：每格各自更新，失敗的格子保留舊檔） ----------
+    if plan_poi:
+        due = len(poi.plan(pcfg, (old_p or {}).get("tiles") or {}, now))
+        prog.stage("地圖機能（OpenStreetMap，補過期格）", min(due, pcfg["max_tiles_per_run"]))
+        try:
+            pres = poi.refresh(pcfg, out, now, on_item=lambda k, key: prog.tick(k, key))
+            src["poi"].update(ok=not pres["failed"], updated=pres["updated"], summary=pres["summary"], fetched=len(pres["fetched"]),
+                              failed=len(pres["failed"]), due=pres["due"], stopped=pres["stopped"])
+            if pres["errors"]:
+                src["poi"]["error"] = pres["errors"][0][:200]
+                problems += ["地圖機能：" + m[:160] for m in pres["errors"][:3]]
+        except (SourceError, ValueError, KeyError, TypeError, OSError) as e:
+            src["poi"].update(ok=False, error=str(e)[:200])
+            problems.append("地圖機能：" + str(e)[:160])
 
     prog.stage("寫入檔案")
     for name, obj in docs.items():

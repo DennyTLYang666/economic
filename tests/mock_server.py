@@ -233,6 +233,14 @@ class H(BaseHTTPRequestHandler):
             if os.environ.get("MOCK_ESUN_BAD") == "1":
                 rows = [x for x in rows if x["CCY"] != "AUD/TWD"] + [{"Name": "澳幣", "BBoardRate": 30.0, "SBoardRate": 29.0, "CashBBoardRate": "", "CashSBoardRate": "", "BuyIncreaseRate": "", "SellDecreaseRate": "", "UpdateTime": "/Date(1795663520000)/", "CCY": "AUD/TWD"}]
             return self._send(200, json.dumps({"DiscontFlag": "T", "Rates": rows, "Time": ["00:00:00"]}, ensure_ascii=False))
+        if self.path.split("?")[0] == "/overpass":  # Overpass（地圖機能，假資料）；MOCK_OVERPASS=429／403／500／remark／few 模擬限流、被拒、壞掉、逾時、筆數暴跌
+            H.overpass_calls = getattr(H, "overpass_calls", 0) + 1
+            mode = os.environ.get("MOCK_OVERPASS", "")
+            if mode in ("429", "403", "500"):
+                return self._send(int(mode), "{}")
+            if mode == "remark":
+                return self._send(200, json.dumps({"elements": [], "remark": "runtime error: Query timed out in \"query\" at line 1 after 90 seconds."}))
+            return self._send(200, json.dumps({"elements": overpass_elements(urllib.parse.parse_qs(body).get("data", [""])[0], few=(mode == "few"))}))
         if self.path.split("?")[0] == "/ai":
             if os.environ.get("MOCK_AI_FAIL") == "1" or self.headers.get("x-api-key") != "test-key":
                 return self._send(401, "{}")
@@ -346,6 +354,22 @@ class H(BaseHTTPRequestHandler):
         return self._send(404, "not found")
 
 
+def overpass_elements(query, few=False):
+    """依查詢框產生假 POI（全部虛構）：格內 25 個有名稱的點＋1 個 way（中心點）＋1 個沒名稱＋1 個重複＋1 個落在鄰格。"""
+    m = re.search(r"\(([-\d.]+),([-\d.]+),([-\d.]+),([-\d.]+)\)", query)
+    s, w, n, e = (float(x) for x in m.groups())
+    kinds = [("amenity", "restaurant"), ("shop", "convenience"), ("highway", "bus_stop"), ("amenity", "clinic"), ("leisure", "park"), ("amenity", "bank")]
+    els = [{"type": "node", "id": i + 1, "lat": s + (n - s) * (i + 1) / 30, "lon": w + (e - w) * (i + 1) / 30,
+            "tags": {kinds[i % 6][0]: kinds[i % 6][1], "name": "測試點%d" % i}} for i in range(1 if few else 25)]
+    if few:
+        return els
+    els.append({"type": "way", "id": 900, "center": {"lat": (s + n) / 2, "lon": (w + e) / 2}, "tags": {"shop": "supermarket", "name:zh": "測試超市", "name": "Test"}})
+    els.append({"type": "node", "id": 901, "lat": s + 0.001, "lon": w + 0.001, "tags": {"amenity": "cafe"}})
+    els.append(dict(els[0]))
+    els.append({"type": "node", "id": 902, "lat": n + 0.001, "lon": w + 0.001, "tags": {"amenity": "school", "name": "鄰格學校"}})
+    return els
+
+
 def start(port=0):
     srv = ThreadingHTTPServer(("127.0.0.1", port), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -394,7 +418,7 @@ def env_for(srv):
             "ECO_URL_FUND_TLIFE": base + "/fund/tlife", "ECO_URL_TWSE_INST": base + "/twse", "ECO_URL_ESUN_FX": base + "/esun", "ECO_URL_TAIFEX_FUT": base + "/taifex", "ECO_URL_FUND_NANSHAN": base + "/fund/nanshan",
             "ECO_URL_ADDR_META": base + "/addr/meta",
             "ECO_URL_BROKER_TY": base + "/broker/ty", "ECO_URL_BROKER_MOI": base + "/broker/moi", "ECO_URL_BROKER_BRANCH": base + "/broker/branch",
-            "ECO_URL_WEATHER": base + "/weather"}
+            "ECO_URL_WEATHER": base + "/weather", "ECO_URL_OVERPASS": base + "/overpass", "ECO_POI_INTERVAL": "0"}
 
 
 if __name__ == "__main__":
