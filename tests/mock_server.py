@@ -291,7 +291,10 @@ class H(BaseHTTPRequestHandler):
             days = int((q.get("forecast_days") or ["7"])[0])
             dates = ["2026-12-%02d" % (13 + i) for i in range(days)]
             one = {"daily": {"time": dates, "weather_code": [61] * days, "temperature_2m_max": [20.0] * days, "temperature_2m_min": [15.0] * days,
-                             "precipitation_probability_max": [80] * days, "precipitation_sum": [2.0] * days, "wind_speed_10m_max": [12.0] * days},
+                             "precipitation_probability_max": [80] * days, "precipitation_sum": [2.0] * days, "wind_speed_10m_max": [12.0] * days,
+                             "apparent_temperature_max": [21.5] * days, "apparent_temperature_min": [14.2] * days, "uv_index_max": [6.4] * days,
+                             "precipitation_hours": [5.0] * days, "wind_gusts_10m_max": [40.3] * days, "wind_direction_10m_dominant": [60] * days,
+                             "sunshine_duration": [18000.0] * days, "relative_humidity_2m_mean": [85] * days},
                    "hourly": {"time": ["%sT%02d:00" % (d, h) for d in dates for h in range(24)], "precipitation_probability": [h * 3 for d in dates for h in range(24)]}}
             return self._send(200, json.dumps([one] * n if n > 1 else one))
         if u.path.startswith("/broker/"):  # 不動產經紀業名冊（假資料，全部虛構）；MOCK_BROKER_DOWN=1 回 500

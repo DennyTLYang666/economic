@@ -20,6 +20,7 @@ DEFAULT = {
     "enabled": True,
     "area": "桃園市",
     "forecast_days": 7,
+    "past_days": 0,  # 另外帶前幾天（Open-Meteo 的 past_days；是模式回算值，不是測站實測）
     "locations": [],
 }
 
@@ -33,7 +34,21 @@ WMO = {
     80: "短暫陣雨", 81: "陣雨", 82: "強陣雨", 85: "陣雪", 86: "強陣雪",
     95: "雷雨", 96: "雷雨（冰雹）", 99: "強雷雨（冰雹）",
 }
-DAILY = "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max"
+DAILY = ("weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max,"
+         "apparent_temperature_max,apparent_temperature_min,uv_index_max,precipitation_hours,wind_gusts_10m_max,wind_direction_10m_dominant,"
+         "sunshine_duration,relative_humidity_2m_mean")
+DIRS = ["北", "北北東", "東北", "東北東", "東", "東南東", "東南", "南南東", "南", "南南西", "西南", "西南西", "西", "西北西", "西北", "北北西"]
+
+
+def uv_level(v):
+    """紫外線等級（WHO／中央氣象署同一套分級）"""
+    if not isinstance(v, (int, float)):
+        return None
+    return "低量" if v < 3 else "中量" if v < 6 else "高量" if v < 8 else "過量" if v < 11 else "危險"
+
+
+def wind_dir(deg):
+    return DIRS[int((deg % 360) / 22.5 + 0.5) % 16] if isinstance(deg, (int, float)) else None
 HOURLY = "precipitation_probability"
 SLOTS = {"am_pop": (8, 12), "pm_pop": (12, 18)}  # 上午 08:00–11:59、下午 12:00–17:59
 
@@ -43,14 +58,15 @@ def load_cfg(doc):
     locs = [l for l in cfg.get("locations") or [] if l.get("id") and isinstance(l.get("lat"), (int, float)) and isinstance(l.get("lon"), (int, float))]
     cfg["locations"] = locs
     cfg["forecast_days"] = max(1, min(int(cfg.get("forecast_days") or 7), 16))
+    cfg["past_days"] = max(0, min(int(cfg.get("past_days") or 0), 7))
     return cfg
 
 
 def request_url(cfg):
     lat = ",".join("%.4f" % l["lat"] for l in cfg["locations"])
     lon = ",".join("%.4f" % l["lon"] for l in cfg["locations"])
-    return ("%s?latitude=%s&longitude=%s&daily=%s&hourly=%s&timezone=Asia%%2FTaipei&forecast_days=%d"
-            % (url("WEATHER"), lat, lon, DAILY, HOURLY, cfg["forecast_days"]))
+    return ("%s?latitude=%s&longitude=%s&daily=%s&hourly=%s&timezone=Asia%%2FTaipei&forecast_days=%d%s"
+            % (url("WEATHER"), lat, lon, DAILY, HOURLY, cfg["forecast_days"], "&past_days=%d" % cfg["past_days"] if cfg["past_days"] else ""))
 
 
 def fetch(cfg):
@@ -81,7 +97,7 @@ def _slots(hourly):
 def build(cfg, raw, now):
     if len(raw) != len(cfg["locations"]):
         raise SourceError("地點數不符：要 %d 個，回 %d 個" % (len(cfg["locations"]), len(raw)))
-    locs = []
+    locs, today = [], now.date().isoformat()
     for loc, r in zip(cfg["locations"], raw):
         d = r.get("daily") or {}
         times = d.get("time") or []
@@ -93,8 +109,15 @@ def build(cfg, raw, now):
             g = lambda k: (d.get(k) or [None] * len(times))[i]
             code = g("weather_code")
             day = {"date": t, "code": code, "text": WMO.get(code, "—"), "tmax": _num(g("temperature_2m_max")), "tmin": _num(g("temperature_2m_min")),
-                   "pop": _num(g("precipitation_probability_max"), 0), "rain_mm": _num(g("precipitation_sum")), "wind_max": _num(g("wind_speed_10m_max"), 0)}
+                   "pop": _num(g("precipitation_probability_max"), 0), "rain_mm": _num(g("precipitation_sum")), "wind_max": _num(g("wind_speed_10m_max"), 0),
+                   "feel_max": _num(g("apparent_temperature_max")), "feel_min": _num(g("apparent_temperature_min")),
+                   "uv": _num(g("uv_index_max")), "uv_level": uv_level(g("uv_index_max")), "rain_h": _num(g("precipitation_hours"), 0),
+                   "gust_max": _num(g("wind_gusts_10m_max"), 0), "wind_dir": wind_dir(g("wind_direction_10m_dominant")),
+                   "sun_h": _num(g("sunshine_duration") / 3600) if isinstance(g("sunshine_duration"), (int, float)) else None,
+                   "rh": _num(g("relative_humidity_2m_mean"), 0)}
             day.update({k: _num(v, 0) for k, v in slots.get(t, {}).items()})
+            if t < today:
+                day["past"] = True  # 已過去的日子（past_days 帶的）：模式回算值，不是實測
             days.append(day)
         locs.append({"id": loc["id"], "lat": loc["lat"], "lon": loc["lon"], "days": days})
     return {
@@ -104,7 +127,10 @@ def build(cfg, raw, now):
         "source": {"name": "Open-Meteo", "url": "https://open-meteo.com/", "license": "CC BY 4.0",
                    "note": "數值模式預報，不是中央氣象署官方預報；颱風、豪雨等請以氣象署為準"},
         "fields": {"pop": "當天最高降雨機率 %", "am_pop": "上午 08–12 時最高降雨機率 %", "pm_pop": "下午 12–18 時最高降雨機率 %",
-                   "rain_mm": "當天雨量 mm", "wind_max": "最大風速 km/h", "tmax": "最高溫 °C", "tmin": "最低溫 °C"},
+                   "rain_mm": "當天雨量 mm", "wind_max": "最大風速 km/h", "tmax": "最高溫 °C", "tmin": "最低溫 °C",
+                   "feel_max": "體感最高溫 °C", "feel_min": "體感最低溫 °C", "uv": "紫外線指數最大值", "uv_level": "紫外線等級（低量／中量／高量／過量／危險）",
+                   "rain_h": "有雨的時數", "gust_max": "最大陣風 km/h", "wind_dir": "盛行風向（16 方位）", "sun_h": "日照時數", "rh": "平均相對濕度 %",
+                   "past": "true＝已過去的日子（模式回算值，不是測站實測）"},
         "locations": locs,
     }
 

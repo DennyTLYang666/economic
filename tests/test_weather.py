@@ -38,6 +38,9 @@ class Weather(unittest.TestCase):
         self.assertIn("latitude=24.9654", u)
         self.assertIn("timezone=Asia%2FTaipei", u)
         self.assertIn("forecast_days=2", u)
+        self.assertNotIn("past_days", u)
+        self.assertIn("&past_days=1", weather.request_url(dict(CFG, past_days=1)))
+        self.assertEqual(weather.load_cfg({"past_days": 30})["past_days"], 7)
 
     def test_build(self):
         d = weather.build(CFG, [fake()], NOW)
@@ -48,7 +51,17 @@ class Weather(unittest.TestCase):
         self.assertEqual((day0["am_pop"], day0["pm_pop"]), (70, 40))
         self.assertEqual((day1["text"], day1["tmin"]), ("晴", None))
         self.assertEqual(day1["pm_pop"], 0)
+        self.assertNotIn("past", day0)
+        y = weather.build(CFG, [fake()], datetime(2026, 12, 14, 9, 0, tzinfo=TZ))["locations"][0]["days"]
+        self.assertEqual([d.get("past") for d in y], [True, None])  # 12-13 已過去
         self.assertEqual(weather.build(CFG, [fake(1234)], NOW)["locations"][0]["days"][0]["text"], "—")
+
+    def test_uv_and_wind(self):
+        self.assertEqual([weather.uv_level(v) for v in (0, 2.9, 3, 5.9, 6, 7.9, 8, 10.9, 11, None)],
+                         ["低量", "低量", "中量", "中量", "高量", "高量", "過量", "過量", "危險", None])
+        self.assertEqual([weather.wind_dir(d) for d in (0, 11, 12, 90, 180, 270, 340, 359, None)], ["北", "北", "北北東", "東", "南", "西", "北北西", "北", None])
+        day = weather.build(CFG, [fake()], NOW)["locations"][0]["days"][0]
+        self.assertIsNone(day["uv"])  # 來源沒給的欄位是 None，不是 0
 
     def test_errors(self):
         with self.assertRaises(SourceError):
@@ -70,7 +83,9 @@ class Pipeline(Base):
         self.assertEqual(len(d["locations"]), 13)
         self.assertEqual(len(d["locations"][0]["days"]), 7)
         day = d["locations"][0]["days"][0]
-        self.assertEqual((day["text"], day["am_pop"], day["pm_pop"]), ("小雨", 33, 51))  # 小時 h 的機率＝h×3：上午到 11 時、下午到 17 時
+        self.assertEqual((day["text"], day["am_pop"], day["pm_pop"]), ("小雨", 33, 51))
+        self.assertEqual((day["feel_max"], day["uv"], day["uv_level"], day["rain_h"], day["gust_max"], day["wind_dir"], day["sun_h"], day["rh"]),
+                         (21.5, 6.4, "高量", 5, 40, "東北東", 5.0, 85))  # 小時 h 的機率＝h×3：上午到 11 時、下午到 17 時
         js = (self.tmp / "data" / "site" / "weather.js").read_text(encoding="utf-8")
         self.assertTrue(js.startswith('window.ECO_JSONP&&window.ECO_JSONP("data/site/weather.json",'))
         w = self.doc("meta")["sources"]["weather"]

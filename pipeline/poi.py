@@ -250,7 +250,7 @@ def fetch_tile(cfg, query, sleep=time.sleep):
     """依序試各端點（每次一個請求、端點之間也間隔）；429 退避後整格重試；403 立刻停。"""
     backoffs = list(cfg["backoff_429_s"])
     while True:
-        last, limited = None, False
+        errs, limited = [], False
         for i, ep in enumerate(cfg["endpoints"]):
             if i:
                 sleep(cfg["interval_s"])
@@ -259,14 +259,15 @@ def fetch_tile(cfg, query, sleep=time.sleep):
             except urllib.error.HTTPError as e:
                 if e.code == 403:
                     raise Blocked("%s 回 HTTP 403（被拒），這次停止，避免被封 IP" % _host(ep))
-                last = "%s HTTP %s" % (_host(ep), e.code)
+                errs.append("%s HTTP %s" % (_host(ep), e.code))
                 if e.code == 429:
                     limited = True
                     break
             except (urllib.error.URLError, OSError, ValueError) as e:
-                last = "%s %s" % (_host(ep), str(getattr(e, "reason", e))[:120])
+                errs.append("%s %s" % (_host(ep), str(getattr(e, "reason", e))[:80]))
+        last = "；".join(errs) or "沒有可用的端點"  # 每個端點的錯誤都留著，才看得出是全部被擋還是單一站壞掉
         if not limited:
-            raise SourceError(last or "沒有可用的端點")
+            raise SourceError(last)
         if not backoffs:
             raise Blocked("%s；退避後仍被限流，這次停止" % last)
         wait = backoffs.pop(0)
