@@ -51,11 +51,40 @@ class Grid(unittest.TestCase):
 class Classify(unittest.TestCase):
     def test_to_poi(self):
         self.assertEqual(poi.to_poi({"lat": 24.123456, "lon": 121.1, "tags": {"amenity": "cafe", "name": "A", "name:zh": "甲"}}),
-                         [24.12346, 121.1, "甲", "food", "cafe"])
+                         [24.12346, 121.1, "甲", "food", "cafe", "drink"])
         self.assertEqual(poi.to_poi({"center": {"lat": 24.1, "lon": 121.1}, "tags": {"shop": "hardware", "brand": "B"}}),
-                         [24.1, 121.1, "B", "other", "hardware"])
+                         [24.1, 121.1, "B", "other", "hardware", "shop"])
         self.assertIsNone(poi.to_poi({"lat": 24.1, "lon": 121.1, "tags": {"amenity": "cafe"}}))  # 沒名稱不收
         self.assertIsNone(poi.to_poi({"tags": {"name": "x"}}))
+        # 停車場、加油、廁所、ATM 沒名稱也收（名稱留空）
+        self.assertEqual(poi.to_poi({"lat": 24.1, "lon": 121.1, "tags": {"amenity": "parking"}}), [24.1, 121.1, "", "transit", "parking", "parking"])
+        self.assertEqual(poi.to_poi({"lat": 24.1, "lon": 121.1, "tags": {"amenity": "toilets"}})[5], "toilet")
+
+    def test_subs(self):
+        c = lambda **t: poi.classify(t)
+        self.assertEqual(c(shop="convenience"), ("daily", "conv", "convenience"))
+        self.assertEqual(c(amenity="restaurant", shop="bakery"), ("food", "food", "restaurant"))   # 依 SUBS 順序：餐廳先於飲料
+        self.assertEqual(c(healthcare="dentist"), ("health", "clinic", "dentist"))
+        self.assertEqual(c(office="government", name="戶政事務所"), ("other", "gov", "government"))
+        self.assertEqual(c(highway="bus_stop", public_transport="platform"), ("transit", "bus", "bus_stop"))
+        self.assertEqual(c(amenity="charging_station"), ("transit", "fuel", "charging_station"))
+        self.assertEqual(c(shop="clothes"), ("other", "shop", "clothes"))
+        self.assertEqual(c(amenity="xyz"), ("other", "other", "xyz"))
+        ids = [x[0] for x in poi.SUBS]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertTrue(all(x[4] in poi.CAT_NAMES for x in poi.SUBS))
+        # 舊格式升級：依類型補細分類，大類跟著改；新格式不動
+        rows, ch = poi.upgrade_rows([[24.1, 121.1, "某小學", "other", "school"], [24.1, 121.1, "某衣店", "daily", "clothes"],
+                                     [24.1, 121.1, "x", "food", "cafe", "drink"]])
+        self.assertTrue(ch)
+        self.assertEqual([r[3:] for r in rows], [["other", "school", "school"], ["other", "clothes", "shop"], ["food", "cafe", "drink"]])
+        self.assertFalse(poi.upgrade_rows([[24.1, 121.1, "x", "food", "cafe", "drink"], [24.1, 121.1, "y", "other", "zz", "shop"]])[1])
+        rows, ch = poi.upgrade_rows([[24.1, 121.1, "某酒吧", "other", "bar", "other"]])   # 規則後來補上的類型：重算
+        self.assertEqual((ch, rows[0][3:]), (True, ["food", "bar", "food"]))
+        q = poi.build_query(24, 121, 24.04, 121.04, 90)
+        self.assertIn('["healthcare"]', q)
+        self.assertIn('office"~"government', q)
+        self.assertNotIn("toilets", poi.AMENITY_EXCLUDE)
 
     def test_tile_filter_and_dedupe(self):
         c = cfg_with()
@@ -78,7 +107,12 @@ class Plan(unittest.TestCase):
         tiles = {keys[0]: {"n": 3, "at": (NOW - timedelta(days=40)).isoformat()},
                  keys[1]: {"n": 3, "at": (NOW - timedelta(days=31)).isoformat()},
                  keys[2]: {"n": 0, "at": (NOW - timedelta(days=29)).isoformat()}}
+        self.assertEqual(poi.plan(c, tiles, NOW), [keys[3], keys[0], keys[1], keys[2]])  # 沒寫 q＝舊版查詢：全部要重抓
+        for k in keys[:3]:
+            tiles[k]["q"] = poi.QUERY_VER
         self.assertEqual(poi.plan(c, tiles, NOW), [keys[3], keys[0], keys[1]])  # 沒抓過的先，再來最舊的；29 天的不抓
+        tiles[keys[2]]["q"] = 1   # 舊版查詢抓的：沒過期也要重抓，排在沒抓過之後、過期之前
+        self.assertEqual(poi.plan(c, tiles, NOW), [keys[3], keys[2], keys[0], keys[1]])
         s = poi.summary(c, tiles, NOW)
         self.assertEqual((s["tiles"], s["done"], s["pending"], s["expired"], s["with_data"], s["pois"]), (4, 3, 1, 2, 2, 6))
 
@@ -102,7 +136,11 @@ class ImportCache(unittest.TestCase):
         site = self.tmp / "site"
         self.assertEqual(poi.import_cache(c, self.tmp / "cache", site, NOW), (2, 0))
         idx = json.loads((site / "poi" / "index.json").read_text(encoding="utf-8"))
-        self.assertEqual(idx["tiles"]["75_70"], {"n": 26, "at": "2026-12-15T09:00:00+08:00"})
+        self.assertEqual(idx["tiles"]["75_70"], {"n": 26, "at": "2026-12-15T09:00:00+08:00", "q": 1})
+        self.assertEqual(idx["fields"][5], "sub")
+        self.assertIn({"id": "conv", "name": "超商", "icon": "🏪", "color": "#e8710a", "cat": "daily", "kinds": ["convenience"]}, idx["subs"])
+        rows = json.loads((site / "poi" / "t_75_70.json").read_text(encoding="utf-8"))
+        self.assertTrue(all(len(r) == 6 and r[5] in poi.SUB_INFO for r in rows))
         self.assertEqual(idx["tiles"]["76_70"]["n"], 0)
         self.assertFalse((site / "poi" / "t_76_70.json").exists())  # 空格不出檔
         self.assertTrue((site / "poi" / "t_75_70.js").read_text(encoding="utf-8").startswith('window.ECO_JSONP&&window.ECO_JSONP("data/site/poi/t_75_70.json",'))
@@ -110,6 +148,12 @@ class ImportCache(unittest.TestCase):
         self.assertEqual(idx["summary"]["pending"], 285 - 2)
         # 已有較新資料就不覆蓋
         self.assertEqual(poi.import_cache(c, self.tmp / "cache", site, NOW), (0, 2))
+        self.assertEqual(poi.import_cache(c, self.tmp / "cache", site, NOW, rebuild=True), (2, 0))   # 同時間的重做
+        # 只有處理後資料的舊格（5 欄）：upgrade 補細分類
+        (site / "poi" / "t_75_70.json").write_text(json.dumps([[24.41, 120.96, "店", "daily", "convenience"]]), encoding="utf-8")
+        self.assertEqual(poi.upgrade(c, site, NOW), 1)
+        self.assertEqual(json.loads((site / "poi" / "t_75_70.json").read_text(encoding="utf-8")), [[24.41, 120.96, "店", "daily", "convenience", "conv"]])
+        self.assertEqual(poi.upgrade(c, site, NOW), 0)
         with self.assertRaises(ValueError):
             poi.import_cache(c, self.tmp / "cache", site, NOW, cache_origin=(24.41, 120.95))
 

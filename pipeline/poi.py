@@ -19,6 +19,10 @@
   python -m pipeline.poi --plan                       # 列出下次會抓哪些格，不連網
   python -m pipeline.poi --max 5                      # 實際補抓最多 5 格
   python -m pipeline.poi --from-cache ../field-map/cache   # 把 field-map 已抓的原始快取轉成輸出（不連網；抓取時間＝快取檔時間）
+  python -m pipeline.poi --from-cache ../field-map/cache --rebuild --upgrade   # 換分類規則後：快取重做，其餘格子補細分類
+
+每筆：[緯度, 經度, 名稱, 大類, 類型, 細分類]。細分類（SUBS）的名稱／圖示／顏色寫進 index.json 的 subs。
+改了 build_query 就把 QUERY_VER 加 1：舊查詢抓的格子排在「沒抓過」之後慢慢重抓。
 """
 import argparse
 import json
@@ -54,18 +58,58 @@ DEFAULT = {
 }
 
 # 分類規則：與 field-map 的 cats 完全一致（順序也一致）
-CATS = {
-    "food": ["restaurant", "cafe", "fast_food", "food_court"],
-    "daily": ["supermarket", "convenience", "marketplace", "mall", "department_store"],
-    "transit": ["bus_stop", "station", "parking", "fuel", "bicycle_rental"],
-    "health": ["hospital", "clinic", "pharmacy", "doctors", "dentist"],
-    "culture": ["attraction", "museum", "viewpoint", "gallery", "place_of_worship", "park"],
-    "other": ["bank", "post_office", "police", "fire_station", "school", "kindergarten"],
-}
 CAT_NAMES = {"food": "餐飲", "daily": "日常", "transit": "交通", "health": "醫療", "culture": "文化", "other": "其他"}
-KIND_KEYS = ["amenity", "shop", "tourism", "historic", "leisure", "highway", "railway", "public_transport"]
+# 細分類（Denny 2026-12-18：六大類太粗、點看不出是什麼）。順序＝比對優先順序＝畫面上的分類順序。
+# (id, 名稱, 圖示, 顏色, 大類, OSM 標籤值)；大類沿用 CAT_NAMES，舊的讀取端（只看第 4 欄）照常可用。
+SUBS = [
+    ("conv", "超商", "🏪", "#e8710a", "daily", ["convenience"]),
+    ("market", "超市市場", "🛒", "#2e7d32", "daily", ["supermarket", "marketplace", "greengrocer", "butcher", "seafood", "mall", "department_store", "wholesale"]),
+    ("food", "餐廳小吃", "🍜", "#d84315", "food", ["restaurant", "fast_food", "food_court", "deli", "noodles", "bar", "pub", "bbq", "biergarten"]),
+    ("drink", "飲料咖啡", "🧋", "#8d6e63", "food", ["cafe", "beverages", "bubble_tea", "tea", "coffee", "ice_cream", "bakery", "pastry", "confectionery"]),
+    ("rail", "車站捷運", "🚉", "#1565c0", "transit", ["station", "halt", "subway_entrance", "tram_stop", "bus_station"]),
+    ("bus", "公車站", "🚏", "#42a5f5", "transit", ["bus_stop"]),
+    ("parking", "停車場", "🅿️", "#3949ab", "transit", ["parking", "parking_entrance"]),
+    ("moto", "機車停車", "🛵", "#5c6bc0", "transit", ["motorcycle_parking"]),
+    ("fuel", "加油充電", "⛽", "#00838f", "transit", ["fuel", "charging_station"]),
+    ("bike", "公共自行車", "🚲", "#00897b", "transit", ["bicycle_rental"]),
+    ("hospital", "醫院", "🏥", "#c62828", "health", ["hospital"]),
+    ("clinic", "診所牙醫", "🩺", "#e53935", "health", ["clinic", "doctors", "doctor", "dentist", "physiotherapist", "alternative", "centre", "rehabilitation"]),
+    ("pharmacy", "藥局藥妝", "💊", "#ad1457", "health", ["pharmacy", "chemist"]),
+    ("care", "長照社福", "🤝", "#6d4c41", "health", ["social_facility", "nursing_home", "childcare"]),
+    ("school", "學校幼兒園", "🏫", "#f9a825", "other", ["school", "kindergarten", "university", "college"]),
+    ("tutor", "補習才藝", "✏️", "#fbc02d", "other", ["prep_school", "language_school", "music_school", "driving_school", "dancing_school"]),
+    ("bank", "銀行郵局", "🏦", "#00695c", "other", ["bank", "atm", "post_office", "bureau_de_change"]),
+    ("gov", "公家機關", "🏛️", "#455a64", "other", ["townhall", "government", "courthouse", "police", "fire_station", "community_centre", "public_building", "library"]),
+    ("toilet", "廁所", "🚻", "#78909c", "other", ["toilets"]),
+    ("worship", "宮廟教會", "⛩️", "#8e24aa", "culture", ["place_of_worship", "shrine", "temple", "wayside_shrine", "monastery"]),
+    ("park", "公園運動", "🌳", "#43a047", "culture", ["park", "garden", "playground", "fitness_centre", "sports_centre", "stadium", "swimming_pool"]),
+    ("sight", "景點文化", "📸", "#ab47bc", "culture", ["attraction", "museum", "viewpoint", "gallery", "artwork", "arts_centre", "theatre", "cinema",
+                                                     "monument", "memorial", "archaeological_site", "ruins", "castle", "camp_site", "picnic_site", "zoo", "theme_park"]),
+    ("stay", "住宿", "🏨", "#7e57c2", "culture", ["hotel", "hostel", "guest_house", "motel", "apartment"]),
+    ("car", "汽機車", "🔧", "#546e7a", "other", ["car_repair", "car", "motorcycle", "car_wash", "tyres", "car_parts", "motorcycle_repair", "car_rental", "taxi"]),
+    ("service", "生活服務", "🧺", "#607d8b", "other", ["laundry", "dry_cleaning", "hairdresser", "beauty", "massage", "parcel_locker", "courier", "veterinary",
+                                                     "telecommunication", "mobile_phone", "optician", "lottery", "funeral_directors", "copyshop", "photo", "tailor",
+                                                     "funeral_hall", "crematorium", "place_of_mourning", "public_bath"]),
+    ("shop", "其他商店", "🛍️", "#757575", "other", []),   # 其他 shop=*（服飾、電器、五金…）
+    ("other", "其他", "📍", "#9e9e9e", "other", []),
+]
+SUB_OF = {}
+for _s in SUBS:
+    for _k in _s[5]:
+        SUB_OF.setdefault(_k, _s[0])
+SUB_INFO = {x[0]: x for x in SUBS}
+# 舊資料只剩類型、分不出是不是 shop=*：常見的商店類型列在這裡，升級時歸「其他商店」
+SHOP_KINDS = {"clothes", "electronics", "shoes", "variety_store", "hardware", "jewelry", "furniture", "pet", "books", "gift", "sports",
+              "bicycle", "stationery", "toys", "florist", "bed", "religion", "computer", "kitchen", "ticket", "outdoor", "medical_supply",
+              "herbalist", "pawnbroker", "doityourself", "baby_goods", "musical_instrument", "watches", "cosmetics", "bag", "fabric",
+              "houseware", "interior_decoration", "second_hand", "tobacco", "wine", "alcohol", "paint", "craft", "art", "games", "video_games"}
+# 沒有名稱也收的（找停車、加油、廁所、ATM 時很有用）；名稱留空，畫面用分類名代替
+UNNAMED_OK = {"parking", "moto", "fuel", "bike", "toilet", "bank"}
+KIND_KEYS = ["amenity", "healthcare", "shop", "office", "railway", "public_transport", "highway", "leisure", "tourism", "historic", "social_facility"]
 AMENITY_EXCLUDE = ("bench|waste_basket|bicycle_parking|parking_space|vending_machine|shelter|"
-                   "drinking_water|post_box|recycling|toilets|waste_disposal")
+                   "drinking_water|post_box|recycling|waste_disposal|telephone|fountain|clock|grit_bin|hunting_stand")
+# 查詢內容改了就加 1：舊版查詢抓的格子會排在「沒抓過」之後慢慢重抓（index tiles[k].q）
+QUERY_VER = 2
 
 LICENSE_MD = """# 地圖機能資料（data/site/poi/）授權說明
 
@@ -75,7 +119,7 @@ LICENSE_MD = """# 地圖機能資料（data/site/poi/）授權說明
 - 本資料夾是 OpenStreetMap 的**衍生資料庫**，依 **Open Database License（ODbL）1.0** 提供：https://opendatacommons.org/licenses/odbl/1-0/
   - 你可以自由使用、分享、改作；公開使用時須標示「© OpenStreetMap contributors」。
   - 若公開散布改作後的資料庫，須同樣以 ODbL 提供。
-- 每筆格式：`[緯度, 經度, 名稱, 分類, 類型]`；分類 food 餐飲、daily 日常、transit 交通、health 醫療、culture 文化、other 其他；類型是 OSM 的標籤值（例如 convenience、bus_stop）。
+- 每筆格式：`[緯度, 經度, 名稱, 大類, 類型, 細分類]`；大類 food 餐飲、daily 日常、transit 交通、health 醫療、culture 文化、other 其他；細分類（超商、停車場、診所牙醫…）的名稱、圖示、顏色在 `index.json` 的 `subs`；類型是 OSM 的標籤值（例如 convenience、bus_stop）。停車場、加油、廁所、ATM 等沒有名稱也收，名稱留空。
 - 每格的抓取時間在 `index.json` 的 `tiles`；資料可能過期或不完整（OSM 在台灣的小店收錄不完整），**沒有資料不代表附近沒有**。
 - 本資料夾不含任何客戶或個人資料。
 
@@ -170,9 +214,11 @@ def build_query(s, w, n, e, timeout):
     filters = [
         '["amenity"]["amenity"!~"%s"]' % AMENITY_EXCLUDE,
         '["shop"]',
+        '["healthcare"]',
+        '["office"~"government|post_office|courier|telecommunication"]',
         '["tourism"]["tourism"!~"information"]',
         '["historic"]',
-        '["leisure"~"park|garden|playground|fitness_centre|sports_centre"]',
+        '["leisure"~"park|garden|playground|fitness_centre|sports_centre|stadium|swimming_pool"]',
         '["highway"="bus_stop"]',
         '["railway"~"station|halt|tram_stop|subway_entrance"]',
         '["public_transport"="station"]',
@@ -181,16 +227,21 @@ def build_query(s, w, n, e, timeout):
     return "[out:json][timeout:%d];(%s);out center tags;" % (timeout, body)
 
 
+def sub_of_kind(kind, has_shop=False):
+    """類型（OSM 標籤值）→ 細分類 id；舊資料（只有類型）升級也用這個。"""
+    return SUB_OF.get(kind) or ("shop" if has_shop or kind in SHOP_KINDS else "other")
+
+
 def classify(tags):
-    vals = {tags.get(k) for k in KIND_KEYS if tags.get(k)}
-    for cid, keys in CATS.items():
-        for k in keys:
-            if k in vals:
-                return cid, k
-    for k in KIND_KEYS:
-        if tags.get(k):
-            return "other", tags[k]
-    return "other", ""
+    """回傳 (大類, 細分類, 類型)。依 SUBS 順序找第一個符合的標籤值（例：同時有 amenity=restaurant、shop=bakery → 餐廳）。"""
+    vals = [tags.get(k) for k in KIND_KEYS if tags.get(k)]
+    for sid, _n, _i, _c, cat, keys in SUBS:
+        for v in vals:
+            if v in keys:
+                return cat, sid, v
+    if tags.get("shop"):
+        return "other", "shop", tags["shop"]
+    return "other", "other", (vals[0] if vals else "")
 
 
 def to_poi(el):
@@ -201,10 +252,23 @@ def to_poi(el):
         return None
     name = t.get("name:zh") or t.get("name:zh-TW") or t.get("name") or t.get("brand") or t.get("operator") or ""
     name = " ".join(str(name).split())
-    if not name:
+    cat, sub, kind = classify(t)
+    if not name and sub not in UNNAMED_OK:
         return None
-    cat, kind = classify(t)
-    return [round(lat, 5), round(lon, 5), name[:80], cat, str(kind)[:40]]
+    return [round(lat, 5), round(lon, 5), name[:80], cat, str(kind)[:40], sub]
+
+
+def upgrade_rows(rows):
+    """舊格式（5 欄、六大類）→ 新格式：依類型補細分類、大類跟著細分類。已是新格式的不動。"""
+    out, changed = [], False
+    for r in rows:
+        sub = sub_of_kind(r[4])
+        if len(r) >= 6 and r[5] in SUB_INFO and (r[5] == sub or (r[5] == "shop" and sub == "other")):
+            out.append(r)   # 已是新格式且和規則一致（或原本依 shop=* 判斷、規則表沒列的類型）：不動
+            continue
+        out.append([r[0], r[1], r[2], SUB_INFO[sub][4], r[4], sub])
+        changed = True
+    return out, changed
 
 
 def tile_pois(cfg, key, elements):
@@ -326,7 +390,7 @@ def summary(cfg, tiles, now):
 
 def write_index(d, cfg, tiles, now):
     doc = {
-        "version": 1,
+        "version": 2,
         "updated": now.isoformat(timespec="seconds"),
         "source": {"name": "OpenStreetMap", "via": "Overpass API", "url": "https://www.openstreetmap.org/copyright",
                    "license": "ODbL 1.0", "license_url": "https://opendatacommons.org/licenses/odbl/1-0/",
@@ -335,8 +399,11 @@ def write_index(d, cfg, tiles, now):
         "grid": cfg["grid"],
         "key": "ix_iy；ix=floor((lon-origin_lon)/tile)，iy=floor((lat-origin_lat)/tile)；檔名 t_<ix>_<iy>.json",
         "regions": cfg["regions"],
-        "fields": ["lat", "lon", "name", "cat", "kind"],
+        "fields": ["lat", "lon", "name", "cat", "kind", "sub"],
         "cats": CAT_NAMES,
+        "subs": [{"id": x[0], "name": x[1], "icon": x[2], "color": x[3], "cat": x[4], "kinds": x[5]} for x in SUBS],   # kinds：舊格式（5 欄）用類型對應
+        "unnamed": "名稱空白＝OSM 沒有名稱（停車場、加油、廁所、ATM 等也收），畫面用細分類名稱代替",
+        "query_ver": QUERY_VER,
         "max_age_days": cfg["max_age_days"],
         "tiles": {k: tiles[k] for k in sorted(tiles, key=split_key)},
         "summary": summary(cfg, tiles, now),
@@ -350,19 +417,23 @@ def write_index(d, cfg, tiles, now):
 
 # ---------- 排程 ----------
 def plan(cfg, tiles, now):
-    """要抓的格子（全部，未截斷）：沒抓過的優先（依設定順序），其次過期的（最舊的先）。"""
+    """要抓的格子（全部，未截斷）：沒抓過的優先（依設定順序），其次舊版查詢抓的（tiles[k].q < QUERY_VER），
+    再來過期的；後兩者都是最舊的先。"""
     limit = timedelta(days=cfg["max_age_days"])
-    never, expired = [], []
+    never, oldq, expired = [], [], []
     for k in all_keys(cfg):
         t = tiles.get(k)
         if not t:
             never.append(k)
             continue
         at = _parse_at(t.get("at"))
-        if at is None or now - at >= limit:
+        if int(t.get("q") or 1) < QUERY_VER:
+            oldq.append((at.isoformat() if at else "", k))
+        elif at is None or now - at >= limit:
             expired.append((at.isoformat() if at else "", k))
+    oldq.sort()
     expired.sort()
-    return never + [k for _, k in expired]
+    return never + [k for _, k in oldq] + [k for _, k in expired]
 
 
 def refresh(cfg, site_dir, now, sleep=time.sleep, clock=time.monotonic, on_item=None):
@@ -409,7 +480,7 @@ def refresh(cfg, site_dir, now, sleep=time.sleep, clock=time.monotonic, on_item=
                 res["errors"].append("格 %s：筆數從 %d 掉到 %d，保留舊資料" % (key, prev, len(pois)))
                 continue
             write_tile(d, key, pois)
-            tiles[key] = {"n": len(pois), "at": now.isoformat(timespec="seconds")}
+            tiles[key] = {"n": len(pois), "at": now.isoformat(timespec="seconds"), "q": QUERY_VER}
             res["fetched"].append(key)
     finally:
         if res["fetched"] or old is None:
@@ -422,9 +493,10 @@ def refresh(cfg, site_dir, now, sleep=time.sleep, clock=time.monotonic, on_item=
     return res
 
 
-def import_cache(cfg, cache_dir, site_dir, now, cache_origin=(24.40, 120.95), cache_tile=0.04):
+def import_cache(cfg, cache_dir, site_dir, now, cache_origin=(24.40, 120.95), cache_tile=0.04, rebuild=False):
     """field-map/cache/raw_<ix>_<iy>.json（field-map 自己的格網）→ 本格網的輸出；抓取時間＝快取檔修改時間。
-    已有較新資料的格子不覆蓋。回傳 (匯入格數, 略過格數)。"""
+    已有較新資料的格子不覆蓋；rebuild=True 時抓取時間相同的也重做（換分類規則後用）。
+    快取是舊版查詢抓的，標 q=1（之後排程會照順序用新查詢重抓）。回傳 (匯入格數, 略過格數)。"""
     g = cfg["grid"]
     if abs(cache_tile - g["tile"]) > 1e-9:
         raise ValueError("快取格子大小 %s 和設定 %s 不同" % (cache_tile, g["tile"]))
@@ -445,15 +517,36 @@ def import_cache(cfg, cache_dir, site_dir, now, cache_origin=(24.40, 120.95), ca
         key = "%d_%d" % (cx + ox, cy + oy)
         at = datetime.fromtimestamp(p.stat().st_mtime, TZ).replace(microsecond=0)
         cur = _parse_at((tiles.get(key) or {}).get("at"))
-        if cur and cur >= at:
+        if cur and (cur > at or (cur == at and not rebuild)):
             n_skip += 1
             continue
         pois = tile_pois(cfg, key, els if isinstance(els, list) else [])
         write_tile(d, key, pois)
-        tiles[key] = {"n": len(pois), "at": at.isoformat()}
+        tiles[key] = {"n": len(pois), "at": at.isoformat(), "q": 1}
         n_in += 1
     write_index(d, cfg, tiles, now)
     return n_in, n_skip
+
+
+def upgrade(cfg, site_dir, now):
+    """把還是舊格式（5 欄）的格子檔補上細分類（不連網；類型→細分類）。回傳改了幾格。"""
+    d = out_dir(site_dir)
+    tiles = dict((read_index(d) or {}).get("tiles") or {})
+    n = 0
+    for key, t in tiles.items():
+        f = d / ("t_%s.json" % key)
+        if not t.get("n") or not f.exists():
+            continue
+        try:
+            rows = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        rows, changed = upgrade_rows(rows if isinstance(rows, list) else [])
+        if changed:
+            write_tile(d, key, rows)
+            n += 1
+    write_index(d, cfg, tiles, now)
+    return n
 
 
 def main(argv=None):
@@ -463,6 +556,8 @@ def main(argv=None):
     ap.add_argument("--plan", action="store_true", help="列出下次要抓的格子，不連網")
     ap.add_argument("--max", type=int, help="這次最多抓幾格（覆寫設定）")
     ap.add_argument("--from-cache", help="field-map 的 cache 資料夾（raw_<ix>_<iy>.json）")
+    ap.add_argument("--rebuild", action="store_true", help="和 --from-cache 一起用：抓取時間相同的格子也重做（換分類規則後用）")
+    ap.add_argument("--upgrade", action="store_true", help="把舊格式（沒有細分類）的格子檔補上細分類，不連網")
     ap.add_argument("--cache-origin", default="24.40,120.95", help="快取的格網原點「南,西」（field-map 預設 24.40,120.95）")
     a = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
@@ -479,10 +574,12 @@ def main(argv=None):
     site, now = root / "data" / "site", datetime.now(TZ).replace(microsecond=0)
     if a.from_cache:
         lat, lon = (float(x) for x in a.cache_origin.split(","))
-        n_in, n_skip = import_cache(cfg, a.from_cache, site, now, cache_origin=(lat, lon))
+        n_in, n_skip = import_cache(cfg, a.from_cache, site, now, cache_origin=(lat, lon), rebuild=a.rebuild)
         log("匯入 %d 格、略過 %d 格" % (n_in, n_skip))
+    if a.upgrade:
+        log("補細分類 %d 格" % upgrade(cfg, site, now))
     tiles = (read_index(out_dir(site)) or {}).get("tiles") or {}
-    if a.status or a.from_cache:
+    if a.status or a.from_cache or a.upgrade:
         s = summary(cfg, tiles, now)
         for r in s["regions"]:
             log("%s：%d 格｜已抓 %d（有資料 %d）｜沒抓過 %d｜過期 %d｜%d 筆｜最舊 %s｜最新 %s"
