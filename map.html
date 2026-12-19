@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>小楊機能地圖</title>
-<meta name="description" content="桃園在地機能地圖：超商、餐飲、交通、醫療、學校等公開地圖資料（OpenStreetMap＋政府開放資料），不含任何客戶資料。">
+<meta name="description" content="小楊機能地圖（桃園）：超商、餐飲、交通、醫療、學校等公開地圖資料（OpenStreetMap＋政府開放資料），不含任何客戶資料。">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <!--
-  小楊機能地圖（獨立版，2026-12-19）
+  小楊機能地圖（獨立版，2026-12-19；原名「在地機能地圖」）
   - 資料：同一個資料夾的 data/site/poi/（index.js、t_<ix>_<iy>.js，JSONP），file:// 與 GitHub Pages 都能開。
   - 只有公開地圖資料（OpenStreetMap、交通部觀光署、衛福部食藥署），沒有客戶資料；不需要登入。
   - 地址搜尋才會連外（OpenStreetMap Nominatim，失敗改 Photon），搜尋字會送到該服務。
@@ -125,9 +125,11 @@ button{cursor:pointer}
 .nrow .a{display:flex;gap:6px;margin-top:4px;flex-wrap:wrap}
 dl.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:8px 0;font-size:13.5px}
 dl.kv dt{color:var(--sub)}dl.kv dd{margin:0;word-break:break-word}
-.about h3{font-size:14.5px;margin:14px 0 4px}
-.about p,.about li{font-size:13.5px}
-.about a{color:var(--acc)}
+.help summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
+.help ul{margin:0 0 4px;padding-left:18px}.help li{margin:3px 0}.help a{color:var(--acc)}
+.help label{margin-left:6px;white-space:nowrap}
+.pane.fmk{border:0;border-radius:0;margin:0;padding:12px}
+.fmkh{font-size:15px;margin:0 0 4px}
 .foot{padding:10px 12px 18px;font-size:12px;color:var(--sub);border-top:1px solid var(--line);background:var(--card)}
 .leaflet-container{font:inherit}
 .leaflet-popup-content{margin:10px 12px}
@@ -147,6 +149,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
 .fmk input[type=text],.fmk select,.fmk textarea{width:100%;min-height:44px;font:inherit;box-sizing:border-box;padding:6px 8px;border:1px solid var(--line);border-radius:8px}
 .fmk textarea{min-height:72px;font-size:12.5px}
 .fmk .warn{color:var(--warn);font-size:13px}
+.fmk .warn:empty{display:none}
 .fmk .spot{background:var(--bg,#f5f7f8);border-radius:8px;padding:6px 8px;font-size:13px;overflow-wrap:anywhere}
 .fmk .chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
 .fmk .chips button{min-height:44px;padding:4px 10px;border:1px solid var(--line);border-radius:22px;background:#fff;font:inherit;font-size:13.5px;cursor:pointer;color:inherit}
@@ -172,7 +175,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
 </head>
 <body>
 <header class="top">
-  <h1>🗺️ 小楊機能地圖</h1>
+  <h1>🗺️ 小楊機能地圖 <small id="hsub"></small></h1>
   <form id="sf" class="search" role="search" autocomplete="off">
     <input id="q" type="search" placeholder="地址、地名、店名或座標（例：中壢車站）" aria-label="搜尋地址或地點" enterkeyhint="search">
     <button class="btn pri" type="submit">搜尋</button>
@@ -202,8 +205,8 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
       <button role="tab" data-tab="near" aria-selected="true">統計清單</button>
       <button role="tab" data-tab="scen" aria-selected="false">情境</button>
       <button role="tab" data-tab="cat" aria-selected="false">分類</button>
+      <button role="tab" data-tab="share" aria-selected="false" id="shareTab">分享</button>
       <button role="tab" data-tab="note" aria-selected="false">筆記</button>
-      <button role="tab" data-tab="about" aria-selected="false">說明</button>
     </div>
     <div id="msg"></div>
     <div class="pane" data-pane="focus" hidden>
@@ -215,10 +218,30 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
     </div>
     <div class="pane" data-pane="near">
       <div id="areahead"></div>
-      <details class="fmk" id="fmk">
-        <summary>🔗 分享給客戶：案名＋停車位…（精簡地圖）</summary>
+      <div class="seg" id="radius" aria-label="查詢半徑"></div>
+      <div id="catbar" class="catbar"></div>
+      <div id="keyd" class="kd"></div>
+      <div id="nearhead" class="note"></div>
+      <div id="nearlist"></div>
+    </div>
+    <div class="pane" data-pane="scen" hidden>
+      <div class="note">選一個情境，地圖和「附近」只列符合的點；再按一次或按地圖上方的情境列取消。情境依 OSM 標註與名稱推測（推測的會標出來）；外帶、座位等沒標＝未知，不代表沒有。</div>
+      <div id="scens"></div>
+    </div>
+    <div class="pane" data-pane="cat" hidden>
+      <div class="note">大類→中類→小類。點中類開關整類，按「小類」可以逐項開關；虛線＝部分開。數字是目前畫面裡的筆數。設定會記在這個瀏覽器，也會放進分享連結。</div>
+      <div id="cats"></div>
+    </div>
+    <div class="pane notes" data-pane="note" hidden>
+      <div class="note">現場觀察（店家口碑、尖峰車流、停車、淹水或噪音…）。<b>只存在這個瀏覽器</b>，不會上傳、不會放進分享連結；主觀觀察和公開地圖資料分開。</div>
+      <p><textarea id="noteText" maxlength="500" placeholder="新增一筆現場觀察…" aria-label="筆記內容"></textarea></p>
+      <div class="seg"><button class="btn pri" id="noteSave" type="button">記在查詢點</button><label class="note"><input type="checkbox" id="noteShow" checked> 在地圖上顯示筆記</label></div>
+      <div id="noteList"></div>
+    </div>
+    <div class="pane fmk" data-pane="share" id="fmk" hidden>
+        <h3 class="fmkh">🔗 分享給客戶：案名＋停車位…（精簡地圖）</h3>
         <div class="note">對方打開只看到：物件位置、你勾的設施（近的先列）、地圖和搜尋；分類、用途、筆記都關掉。</div>
-        <div class="k">① 位置（搜尋地址、在地圖上長按／電腦按右鍵，或用畫面中心）</div>
+        <div class="k">① 位置（上方搜尋地址、在地圖上長按／電腦按右鍵，或用畫面中心；選好會留在這頁）</div>
         <div class="spot" id="fmkSpot"></div>
         <div class="row2"><button class="btn sm" type="button" id="fmkCenter">用畫面中心</button></div>
         <div class="k">② 案名（會顯示在對方畫面上）</div>
@@ -240,50 +263,19 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
           <li>連結只帶案名、座標、要看的分類；不要放底價、屋主、電話或任何客戶資料。</li>
           <li>這是畫面鎖定，不是權限控管：拿到連結的人刪掉網址參數就能用完整地圖（資料都是公開的地圖資料）。</li>
         </ul>
-      </details>
-      <div class="seg" id="radius" aria-label="查詢半徑"></div>
-      <div id="catbar" class="catbar"></div>
-      <div id="keyd" class="kd"></div>
-      <div id="nearhead" class="note"></div>
-      <div id="nearlist"></div>
-    </div>
-    <div class="pane" data-pane="scen" hidden>
-      <div class="note">選一個情境，地圖和「附近」只列符合的點；再按一次或按地圖上方的情境列取消。情境依 OSM 標註與名稱推測（推測的會標出來）；外帶、座位等沒標＝未知，不代表沒有。</div>
-      <div id="scens"></div>
-    </div>
-    <div class="pane" data-pane="cat" hidden>
-      <div class="note">大類→中類→小類。點中類開關整類，按「小類」可以逐項開關；虛線＝部分開。數字是目前畫面裡的筆數。設定會記在這個瀏覽器，也會放進分享連結。</div>
-      <div id="cats"></div>
-    </div>
-    <div class="pane notes" data-pane="note" hidden>
-      <div class="note">現場觀察（店家口碑、尖峰車流、停車、淹水或噪音…）。<b>只存在這個瀏覽器</b>，不會上傳、不會放進分享連結；主觀觀察和公開地圖資料分開。</div>
-      <p><textarea id="noteText" maxlength="500" placeholder="新增一筆現場觀察…" aria-label="筆記內容"></textarea></p>
-      <div class="seg"><button class="btn pri" id="noteSave" type="button">記在查詢點</button><label class="note"><input type="checkbox" id="noteShow" checked> 在地圖上顯示筆記</label></div>
-      <div id="noteList"></div>
-    </div>
-    <div class="pane about" data-pane="about" hidden>
-      <div id="aboutData"></div>
-      <h3>注意</h3>
-      <ul>
-        <li><b>未收錄 ≠ 沒有</b>：OpenStreetMap 在台灣的小店收錄不完整，清單沒有的不代表附近沒有。</li>
-        <li><b>以現場為準</b>：店家可能已歇業、搬遷或改名；距離是直線距離。</li>
-        <li>灰色斜線的格子是 OSM 還沒抓到的區域（資料每天補一些）。</li>
-        <li>食藥署的名稱是<b>登記名稱</b>，可能和招牌不同。</li>
-        <li>店名搜尋找全區已收錄的點（第一次會下載店名索引），近的先列；「約○○區」是看離哪個區中心最近，邊界附近可能不準。地址／地名搜尋會把搜尋字送到 OpenStreetMap Nominatim（先限定桃園，找不到才全台並標「桃園以外」；失敗改用 Photon），請不要輸入客戶姓名等個資；連鎖店名與座標搜尋不連外。</li>
-        <li>「這是哪裡」的地名：地圖停下來時，把<b>畫面中心座標</b>送到 OpenStreetMap Nominatim 反查區、里（同一帶不重查）。底圖本來就會向圖資伺服器要這一帶的圖，多送的只有中心座標。<label><input type="checkbox" id="areaChk"> 自動查地名</label>（關掉就只顯示座標）</li>
-        <li>連鎖店的文字徽章（品牌色底＋簡稱）是依<b>店名</b>判斷，只用來辨識店家；不是官方標誌，也沒有使用商標圖檔。</li>
-      </ul>
-      <h3>資料來源與授權</h3>
-      <ul>
-        <li>機能點：© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>，依 <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a> 提供（eco-data 經 Overpass API 整理）。</li>
-        <li>餐飲補充：交通部觀光署 觀光資訊資料庫（餐飲）、衛生福利部食品藥物管理署 食品業者登錄（餐飲場所，地址以桃園市門牌位置坐標轉座標），依<a href="https://data.gov.tw/license" target="_blank" rel="noopener">政府資料開放授權條款－第 1 版</a>使用；已和 OSM 去重。</li>
-        <li>底圖：內政部國土測繪中心（臺灣通用電子地圖、正射影像）；另可切換 CARTO（© OpenStreetMap contributors © CARTO）。</li>
-        <li>這個頁面不含任何客戶資料，也不需要登入。</li>
-      </ul>
     </div>
   </aside>
 </main>
-<div class="foot" id="foot">© OpenStreetMap contributors（ODbL）｜餐飲補充：交通部觀光署、衛福部食藥署（政府資料開放授權）｜未收錄≠沒有，以現場為準</div>
+<div class="foot" id="foot">
+  <details class="help">
+    <summary>ⓘ 說明與資料來源</summary>
+    <ul>
+      <li><b>未收錄≠沒有，以現場為準</b>；距離是直線距離。<span id="helpData"></span></li>
+      <li>搜尋地址會把搜尋字送到 OpenStreetMap，請不要輸入客戶姓名等個資。<label><input type="checkbox" id="areaChk"> 自動查地名</label></li>
+      <li>來源：© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>（<a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL</a>）；餐飲補充：交通部觀光署、衛福部食藥署，停車：桃園市政府（<a href="https://data.gov.tw/license" target="_blank" rel="noopener">政府資料開放授權</a>）；底圖：內政部國土測繪中心。</li>
+    </ul>
+  </details>
+</div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script>
@@ -845,7 +837,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
       const z = Math.max(map.getZoom(), !S.r || S.r >= 3000 ? 14 : S.r >= 1000 ? 15 : 16);
       map.setView(S.point, z);
     }
-    selectTab('near');
+    if (curTab() !== 'share') selectTab('near');   // 在分享頁選位置：留在分享頁
     persist();
     renderNear();
   }
@@ -1283,31 +1275,18 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
   // ---------- 頁籤 ----------
   $('#areaChk').checked = saved.area !== false;
   $('#areaChk').addEventListener('change', e => { saved.area = e.target.checked; save(STORE, saved); queueArea(); });
+  const curTab = () => ($('.tabs button[aria-selected=true]') || {}).dataset?.tab || 'near';
   function selectTab(t) {
     $$('.tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
     $$('.pane').forEach(p => { p.hidden = p.dataset.pane !== t; });
   }
   $$('.tabs button').forEach(b => b.addEventListener('click', () => selectTab(b.dataset.tab)));
 
-  // ---------- 說明頁的資料狀態 ----------
-  function renderAbout() {
+  // ---------- 頁尾說明的資料日期 ----------
+  function renderAbout() {   // 說明（頁尾、預設收起）：只留一行資料日期
     const ix = S.ix, sm = ix.summary || {};
     const old = sm.oldest && (Date.now() - new Date(sm.oldest).getTime()) / 86400000 > (ix.max_age_days || 30) + 7;
-    $('#aboutData').replaceChildren(
-      E('h3', null, '資料狀態'),
-      E('dl', { className: 'kv' },
-        E('dt', null, '更新'), E('dd', null, day(ix.updated) + '（每天補抓一部分；各格時間不同）'),
-        E('dt', null, 'OSM 格子'), E('dd', null, (sm.done || 0) + ' / ' + (sm.tiles || 0) + ' 格已抓' + (sm.pending ? '，' + sm.pending + ' 格還沒抓' : '')),
-        E('dt', null, '機能點'), E('dd', null, (sm.pois || 0).toLocaleString() + ' 筆' + (sm.extra ? '（其中餐飲補充 ' + sm.extra.toLocaleString() + ' 筆）' : '')),
-        E('dt', null, '最舊／最新'), E('dd', null, day(sm.oldest) + ' ～ ' + day(sm.newest)),
-        E('dt', null, '範圍'), E('dd', null, (ix.regions || []).map(r => r.name).join('、'))),
-      old ? E('div', { className: 'warn' }, '有些格子超過 ' + ((ix.max_age_days || 30) + 7) + ' 天沒更新，資料可能過期。') : '',
-      E('h3', null, '分類與情境怎麼判斷'),
-      E('ul', null,
-        E('li', null, '大類→中類→小類：先看 OSM 標註（amenity、shop、cuisine、品牌），沒有才看店名；看店名判斷的標「推測」。'),
-        E('li', null, '外帶、座位、料理別、24 小時：只有 OSM 有標才算；沒標＝未知，不代表沒有。觀光署、食藥署補充的點只有名稱，一律是推測。'),
-        E('li', null, '選了情境時，地圖只看情境，不看「分類」頁的開關；取消情境就回到原本的開關。'),
-        E('li', null, '「料理」類情境只列有料理別的店（標註或店名看得出來）；看不出料理別的店不會出現。')));
+    $('#helpData').textContent = '資料 ' + day(ix.updated) + ' 整理' + (sm.pending ? '，還有 ' + sm.pending + ' 格沒抓' : '') + (old ? '；部分區域超過 ' + ((ix.max_age_days || 30) + 7) + ' 天沒更新' : '') + '。';
   }
 
   // ---------- 開始 ----------
@@ -1326,7 +1305,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
     const defs = F.defs && F.defs.length ? F.defs : [F.def], ll = [F.lat, F.lon];
     const what = defs.slice(0, 3).map(d => d.name).join('、') + (defs.length > 3 ? '等 ' + defs.length + ' 項' : '');
     const title = (F.obj || '物件') + ' 附近的' + what;
-    document.title = title + '｜在地機能地圖';
+    document.title = title + '｜小楊機能地圖';
     S.scen = null; S.mode = null; S.point = ll; S.pointGeo = false;
     fGroups = defs.map(d => ({ label: d.name, icon: d.icon, set: new Set(d.cls), any: d.any || [], none: d.none || [] }));
     fActive = fGroups;
@@ -1390,11 +1369,12 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
     const el = $('#fmkSpot');
     if (!el) return;
     const c = qc();
-    el.textContent = (S.point ? '📌 ' + (S.pointLabel || '查詢點') : '＋ 畫面中心（還沒固定）') + '｜' + c[0].toFixed(5) + ', ' + c[1].toFixed(5);
+    const ll = c[0].toFixed(5) + ', ' + c[1].toFixed(5), lb = S.point ? (S.pointLabel && !/^座標/.test(S.pointLabel) ? S.pointLabel : '') : '畫面中心（還沒固定）';
+    el.textContent = (S.point ? '📌 ' : '＋ ') + (lb ? lb + '｜' : '') + ll;
   }
   function buildFocusMaker() {
     shareDefs = FocusCore.buildDefs({ focus: S.focus, scens: S.scens, cats: S.cats, subs: S.order, subCls: Object.fromEntries(S.subCls), cls: [...S.cls.values()] });
-    if (!shareDefs.length) { $('#fmk').hidden = true; return; }
+    if (!shareDefs.length) { $('#shareTab').hidden = true; return; }
     const byId = new Map(shareDefs.map(d => [d.id, d]));
     const chip = d => E('button', { type: 'button', 'aria-pressed': String(fmkSel.has(d.id)), 'data-id': d.id, onclick: () => toggle(d.id) }, d.icon + ' ' + d.name,
       d.kind === 'scen' ? E('small', null, '情境') : d.kind === 'cat' ? E('small', null, '大類') : d.kind === 'sub' ? E('small', null, '中類') : d.kind === 'cls' ? E('small', null, '小類') : null);
@@ -1449,6 +1429,10 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
       return;
     }
     S.grid = S.ix.grid;
+    {   // 標題旁：資料日期（超過 7 天標「較舊」），不重複地圖上已有的地名
+      const t = new Date(S.ix.updated), age = (Date.now() - t.getTime()) / 86400000;
+      if (!isNaN(age)) { $('#hsub').textContent = '資料 ' + (t.getMonth() + 1) + '/' + t.getDate() + (age > 7 ? '（較舊）' : ''); $('#hsub').title = 'eco-data 整理時間：' + day(S.ix.updated); }
+    }
     S.scenN = S.ix.scen_counts && typeof S.ix.scen_counts === 'object' ? S.ix.scen_counts : null;
     S.cats = S.ix.cats || {};
     S.order = (S.ix.subs || []).map(s => Array.isArray(s) ? { id: s[0], name: s[1], icon: s[2], color: s[3], cat: s[4] } : s);
