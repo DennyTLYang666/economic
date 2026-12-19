@@ -1,0 +1,1 @@
+window.ECO_JSONP&&window.ECO_JSONP("data/site/poi/t_76_71.json",[[24.47031,120.99927,"水雲瀑布","culture","attraction","sight"],[24.47126,120.99832,"大石門瀑布","culture","attraction","sight"],[24.47175,120.99545,"巨石谷","culture","attraction","sight"]]);

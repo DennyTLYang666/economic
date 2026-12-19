@@ -1,0 +1,1 @@
+window.ECO_JSONP&&window.ECO_JSONP("data/site/poi/t_78_82.json",[[24.90748,121.10983,"田園小吃店","food","restaurant","food","fda"],[24.91244,121.0926,"瑞麟美而美湖光山水店","food","restaurant","food","fda"],[24.91253,121.08401,"美天美早餐店","food","restaurant","food","fda"],[24.91282,121.10682,"豐實農場","food","restaurant","food","tour"]]);
