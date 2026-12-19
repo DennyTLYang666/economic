@@ -69,6 +69,28 @@ class FocusParams(unittest.TestCase):
         back = run_js("const u=new URL(FocusCore.make('https://x.io/map.html', {obj:'A', lat:24.99312, lon:121.30146, forId:'parking'})); const F=FocusCore.parse(u.searchParams, DEFS); return [F.approx, F.lat];")
         self.assertEqual(back, [True, 24.993])
 
+    def test_multi_select(self):
+        t = {"focus": DEFS, "scens": [{"id": "park_car", "name": "找停車位", "icon": "P", "cls": ["carpark", "roadside", "motopark"], "any": [], "none": []}],
+             "cats": {"food": "餐飲", "culture": "文化"},
+             "subs": [{"id": "meal", "name": "吃飯", "cat": "food"}, {"id": "fun", "name": "娛樂唱歌", "cat": "culture"}],
+             "subCls": {"meal": ["geng", "mutton"], "fun": ["ktv", "fun_other"]},
+             "cls": [{"id": "geng", "name": "羹品"}, {"id": "mutton", "name": "羊肉"}, {"id": "ktv", "name": "KTV"}, {"id": "fun_other", "name": "其他娛樂"}]}
+        r = run_js("const L=FocusCore.buildDefs(%s); const F=FocusCore.parse(new URLSearchParams('obj=A&lat=24.993&lon=121.301&for=parking,sc.park_car,s.fun,c.ktv,k.food,parking'), L);"
+                   "const bad=FocusCore.parse(new URLSearchParams('lat=24.993&lon=121.301&for=parking,nope'), L);"
+                   "const u=FocusCore.make('https://x.io/map.html', {obj:'A', lat:24.99312, lon:121.30146, forIds:['parking','s.fun','c.ktv']});"
+                   "const back=FocusCore.parse(new URL(u).searchParams, L);"
+                   "return {ids: F.defs.map(d=>d.id), err: F.err, kfood: F.defs.find(d=>d.id==='k.food').cls, sfun: F.defs.find(d=>d.id==='s.fun').cls, scen: F.defs[1].kind, bad: bad.err, u, back: back.defs.map(d=>d.id), many: FocusCore.parse(new URLSearchParams('lat=24.9&lon=121.3&for='+Array(12).fill('parking').join(',')), L).defs.length};"
+                   % json.dumps(t, ensure_ascii=False))
+        self.assertEqual(r["ids"], ["parking", "sc.park_car", "s.fun", "c.ktv", "k.food"])   # 重複的只算一次
+        self.assertEqual(r["err"], "")
+        self.assertEqual(r["kfood"], ["geng", "mutton"])
+        self.assertEqual(r["sfun"], ["ktv", "fun_other"])
+        self.assertEqual(r["scen"], "scen")
+        self.assertIn("不認得", r["bad"])
+        self.assertEqual(r["u"], "https://x.io/map.html?obj=A&lat=24.993&lon=121.301&for=parking%2Cs.fun%2Cc.ktv")
+        self.assertEqual(r["back"], ["parking", "s.fun", "c.ktv"])
+        self.assertEqual(r["many"], 1)
+
     def test_risky_names_and_walk(self):
         r = run_js("return [FocusCore.risky('中山路12號5樓'), FocusCore.risky('0912-345-678'), FocusCore.risky('底價1200'), FocusCore.risky('中山路公寓'), FocusCore.walkMin(10), FocusCore.walkMin(800)];")
         self.assertEqual(r, [True, True, True, False, 1, 13])
