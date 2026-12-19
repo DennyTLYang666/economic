@@ -167,7 +167,7 @@ class Pipeline(Base):
         (self.tmp / "config" / "poi.json").write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
 
     def daily(self):
-        return self.go("--mode", "daily", "--news", "no", "--funds", "no", "--brokers", "no")
+        return self.go("--mode", "daily", "--news", "no", "--funds", "no", "--brokers", "no", "--food", "no")   # 補充來源另外測（test_food）
 
     def idx(self):
         return json.loads((self.tmp / "data" / "site" / "poi" / "index.json").read_text(encoding="utf-8"))

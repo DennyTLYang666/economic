@@ -8,7 +8,9 @@
   MOCK_YAHOO_DOWN  設為 1 則 Yahoo 全部回 500
   MOCK_JUMP        例如 "^TWII=2.0"：把該代號最後一天價格乘上倍數（測資料異常防呆）
 """
+import csv
 import hashlib
+import io
 import json
 import math
 import os
@@ -282,6 +284,14 @@ class H(BaseHTTPRequestHandler):
             dist = [{"resourceDescription": "桃園市門牌位置坐標資料(115年9月)", "resourceDownloadUrl": base + "/addr/old"},
                     {"resourceDescription": "桃園市門牌位置坐標資料(115年10月)", "resourceDownloadUrl": base + "/addr/csv"}]
             return self._send(200, json.dumps({"result": {"distribution": dist}}, ensure_ascii=False))
+        if u.path == "/food/tour":   # 觀光餐飲（MOCK_FOOD_DOWN=tour 回 500）
+            if os.environ.get("MOCK_FOOD_DOWN") in ("tour", "all"):
+                return self._send(500, b"down", "text/plain")
+            return self._send(200, food_tour_zip(), "application/zip")
+        if u.path == "/food/fda":    # 食品業者登錄（MOCK_FOOD_DOWN=fda 回 500）
+            if os.environ.get("MOCK_FOOD_DOWN") in ("fda", "all"):
+                return self._send(500, b"down", "text/plain")
+            return self._send(200, food_fda_zip(), "application/zip")
         if u.path == "/addr/csv":
             return self._send(200, addr_csv().encode("utf-8-sig"), "text/csv; charset=utf-8")
         if u.path == "/weather":  # 天氣預報（Open-Meteo 格式，假資料）；地點幾個就回幾筆；MOCK_WEATHER_DOWN=1 回 500
@@ -414,6 +424,39 @@ def addr_csv():
     return head + "\n".join(rows) + "\n"
 
 
+def food_tour_zip():
+    """虛構的觀光餐飲（觀光資料標準 v2 的形狀）：桃園 1 家（中壢測試路 2 號附近）、台北 1 家（不收）、沒座標 1 家（不收）"""
+    import zipfile
+    items = [{"RestaurantName": "觀光測試餐廳", "PositionLat": 24.94775, "PositionLon": 121.17826, "PostalAddress": {"City": "桃園市", "Town": "中壢區", "StreetAddress": "測試路2號"}},
+             {"RestaurantName": "台北測試餐廳", "PositionLat": 25.04, "PositionLon": 121.5, "PostalAddress": {"City": "臺北市", "StreetAddress": "某路1號"}},
+             {"RestaurantName": "沒座標餐廳", "PositionLat": None, "PositionLon": None, "PostalAddress": {"City": "桃園市"}}]
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        z.writestr("RestaurantList.json", json.dumps({"Restaurants": items}, ensure_ascii=False))
+    return b.getvalue()
+
+
+def food_fda_zip():
+    """虛構的食品業者登錄（餐飲場所）：門牌比對得到 2 家（小吃、咖啡）、和觀光餐飲同一家 1 家、超商總公司（排除）、
+    路段才比對得到（不收）、販售場所（不收）、新北市（不收）、同名同址重複 1 筆"""
+    import zipfile
+    rows = [["公司或商業登記名稱", "公司統一編號", "業者地址", "食品業者登錄字號", "登錄項目"],
+            ["測試小吃店", "", "桃園市中壢區測試路10號", "H-1", "餐飲場所"],
+            ["測試小吃店", "", "桃園市中壢區測試路10號", "H-1b", "餐飲場所"],
+            ["好喝咖啡有限公司", "", "桃園市中壢區測試街1號", "H-2", "餐飲場所"],
+            ["觀光測試餐廳股份有限公司", "", "桃園市中壢區測試路2號", "H-3", "餐飲場所"],
+            ["統一超商股份有限公司", "", "桃園市中壢區測試路2號", "H-4", "餐飲場所"],
+            ["路段小吃", "", "桃園市中壢區測試路999號", "H-5", "餐飲場所"],
+            ["測試商行", "", "桃園市中壢區測試路10號", "H-6", "販售場所"],
+            ["新北小吃", "", "新北市板橋區某路1號", "H-7", "餐飲場所"]]
+    t = io.StringIO()
+    csv.writer(t).writerows(rows)
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        z.writestr("97_2.csv", t.getvalue().encode("utf-8-sig"))
+    return b.getvalue()
+
+
 def env_for(srv):
     base = "http://127.0.0.1:%d" % srv.server_address[1]
     return {"ECO_URL_YAHOO": base + "/yahoo", "ECO_URL_FRED": base + "/fred", "ECO_URL_CALENDAR": base + "/cal/this",
@@ -421,7 +464,8 @@ def env_for(srv):
             "ECO_URL_FUND_TLIFE": base + "/fund/tlife", "ECO_URL_TWSE_INST": base + "/twse", "ECO_URL_ESUN_FX": base + "/esun", "ECO_URL_TAIFEX_FUT": base + "/taifex", "ECO_URL_FUND_NANSHAN": base + "/fund/nanshan",
             "ECO_URL_ADDR_META": base + "/addr/meta",
             "ECO_URL_BROKER_TY": base + "/broker/ty", "ECO_URL_BROKER_MOI": base + "/broker/moi", "ECO_URL_BROKER_BRANCH": base + "/broker/branch",
-            "ECO_URL_WEATHER": base + "/weather", "ECO_URL_OVERPASS": base + "/overpass", "ECO_POI_INTERVAL": "0"}
+            "ECO_URL_WEATHER": base + "/weather", "ECO_URL_OVERPASS": base + "/overpass", "ECO_POI_INTERVAL": "0",
+            "ECO_URL_FOOD_TOUR": base + "/food/tour", "ECO_URL_FOOD_FDA": base + "/food/fda"}
 
 
 if __name__ == "__main__":

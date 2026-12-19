@@ -16,7 +16,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import bankfx, brokers, build, chips, events, fetch, funds, news, newsfeed, outlook, poi, ratesprob, weather
+from . import bankfx, brokers, build, chips, events, fetch, food, funds, news, newsfeed, outlook, poi, ratesprob, weather
 from .common import ROOT, TZ, SourceError, atomic_write, load_series, merge_bars, save_series, write_pair
 
 MIN_OK_RATIO = 0.5  # 報價成功的標的低於這個比例，視為整體失敗，不更新網站
@@ -87,6 +87,7 @@ def main(argv=None):
     ap.add_argument("--funds", choices=("auto", "yes", "no"), default="auto")
     ap.add_argument("--brokers", choices=("auto", "yes", "no"), default="auto", help="不動產經紀業名冊：auto＝日更且超過 %d 天才抓" % brokers.REFRESH_DAYS)
     ap.add_argument("--poi", choices=("auto", "yes", "no"), default="auto", help="地圖機能（OSM）：auto＝日更時補抓過期或沒抓過的格子（每次有上限）")
+    ap.add_argument("--food", choices=("auto", "yes", "no"), default="auto", help="地圖機能補充來源（在地美食，pipeline/food.py）：auto＝日更且超過 max_age_days 才重做")
     args = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -131,15 +132,19 @@ def main(argv=None):
     plan_poi = (not args.offline and args.poi != "no" and pcfg["enabled"] is not False and bool(pcfg["regions"])
                 and (args.poi == "yes" or args.mode == "daily"))  # 盤中快照不抓（只佈署上一次日更的結果）
     old_p = poi.read_index(poi.out_dir(out))
+    fcfg = food.load_cfg(read_json(root / "config" / "poi_extra.json"))
+    plan_food = (not args.offline and args.food != "no" and fcfg["enabled"] is not False and bool(pcfg["regions"])
+                 and (args.food == "yes" or (args.mode == "daily" and food.due(fcfg, root, now))))
     prog = Progress(2 + (0 if args.offline else 6) + (1 if full else 0) + int(plan_funds) + 2 * int(plan_news) + int(plan_brokers) + int(plan_weather)
-                    + int(plan_poi))
+                    + int(plan_poi) + int(plan_food))
     status, problems = {}, []
     src = {"yahoo": {"ok": 0, "fail": 0, "errors": []}, "fred": {"ok": 0, "fail": 0, "errors": []},
            "calendar": {"ok": False, "error": None, "note": None}, "news": {"ok": None, "errors": 0},
            "funds": {"ok": None, "errors": []}, "rates": {"ok": None},
            "brokers": {"ok": None, "error": None, "updated": (old_b or {}).get("updated")},
            "weather": {"ok": None, "error": None, "updated": (old_w or {}).get("updated")},
-           "poi": {"ok": None, "error": None, "updated": (old_p or {}).get("updated"), "summary": (old_p or {}).get("summary")}}
+           "poi": {"ok": None, "error": None, "updated": (old_p or {}).get("updated"), "summary": (old_p or {}).get("summary")},
+           "poi_extra": {"ok": None, "error": None, "updated": (food.read_doc(root) or {}).get("updated")}}
 
     auto_events = read_json(sdir / "calendar_cache.json") or []
     if not isinstance(auto_events, list):
@@ -369,6 +374,20 @@ def main(argv=None):
         except (SourceError, ValueError, KeyError, TypeError) as e:
             src["weather"].update(ok=False, error=str(e)[:200])
             problems.append("天氣預報：" + str(e)[:160])
+
+    # ---------- 地圖機能補充來源（在地美食；每月重做一次，併進格子時和 OSM 去重） ----------
+    if plan_food:
+        prog.stage("地圖機能補充（觀光署餐飲、食藥署餐飲場所）")
+        try:
+            fres = food.refresh(fcfg, pcfg, root, now)
+            src["poi_extra"].update(ok=fres.get("ok"), updated=fres.get("updated"), count=fres.get("count"), merged=fres.get("merged"),
+                                    sources={k: {kk: vv for kk, vv in v.items() if kk in ("ok", "rows", "error", "kept_old", "version")} for k, v in fres["sources"].items()})
+            if fres["errors"]:
+                src["poi_extra"]["error"] = fres["errors"][0][:200]
+                problems += ["地圖機能補充：" + m[:160] for m in fres["errors"][:3]]
+        except (SourceError, ValueError, KeyError, TypeError, OSError) as e:
+            src["poi_extra"].update(ok=False, error=str(e)[:200])
+            problems.append("地圖機能補充：" + str(e)[:160])
 
     # ---------- 地圖機能（OSM POI，給 CRM；加值資料：每格各自更新，失敗的格子保留舊檔） ----------
     if plan_poi:

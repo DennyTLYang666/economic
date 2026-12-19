@@ -27,6 +27,7 @@
 import argparse
 import json
 import math
+import re
 import os
 import sys
 import time
@@ -120,11 +121,17 @@ LICENSE_MD = """# 地圖機能資料（data/site/poi/）授權說明
   - 你可以自由使用、分享、改作；公開使用時須標示「© OpenStreetMap contributors」。
   - 若公開散布改作後的資料庫，須同樣以 ODbL 提供。
 - 每筆格式：`[緯度, 經度, 名稱, 大類, 類型, 細分類]`；大類 food 餐飲、daily 日常、transit 交通、health 醫療、culture 文化、other 其他；細分類（超商、停車場、診所牙醫…）的名稱、圖示、顏色在 `index.json` 的 `subs`；類型是 OSM 的標籤值（例如 convenience、bus_stop）。停車場、加油、廁所、ATM 等沒有名稱也收，名稱留空。
+- **餐飲補充**（第 7 欄有值的列）：OSM 沒收錄的在地餐飲，來自政府開放資料，依「政府資料開放授權條款－第 1 版」（https://data.gov.tw/license）使用，已和 OSM 去重（同名或名稱相近、距離近＝同一家，只顯示 OSM 那筆）：
+  - `tour`：交通部觀光署 觀光資訊資料庫（餐飲）。
+  - `fda`：衛生福利部食品藥物管理署 食品業者登錄資料集（餐飲場所）；地址以桃園市門牌位置坐標轉座標，只收比對到門牌的。**名稱是登記名稱，可能和招牌不同**。
+  - `manual`：eco-data 手動補充（`config/poi_extra.json`）。
+  - 每格 `index.json` 的 `x` 是補充點筆數；格子只有補充點、沒有 `at`＝OSM 還沒抓過。
 - 每格的抓取時間在 `index.json` 的 `tiles`；資料可能過期或不完整（OSM 在台灣的小店收錄不完整），**沒有資料不代表附近沒有**。
 - 本資料夾不含任何客戶或個人資料。
 
 ---
 This folder contains POI data extracted from OpenStreetMap (© OpenStreetMap contributors), made available under the Open Database License (ODbL) 1.0.
+Rows with a 7th field are food places added from Taiwan government open data (Tourism Administration; Food and Drug Administration), Open Government Data License v1.0.
 """
 
 
@@ -287,6 +294,129 @@ def tile_pois(cfg, key, elements):
     return out
 
 
+# ---------- 補充來源（OSM 沒收錄的在地美食等；pipeline/food.py 產生 data/series/poi_extra.json） ----------
+EXTRA_FILE = "poi_extra.json"
+EXTRA_SRC = {"tour": "交通部觀光署 觀光資訊資料庫（餐飲）", "fda": "衛福部食藥署 食品業者登錄（餐飲場所）", "manual": "手動補充"}
+_NAME_DROP = re.compile(r"(股份)?有限公司|企業社|商行|小吃店|小吃部|小吃|餐廳|餐館|餐飲|美食|專賣店|分店|門市|總店|本店|[店館]$|[\s()（）\-－_·・.,，'’!！&＆]")
+
+
+def name_key(s):
+    """比對用名稱：去掉公司／小吃店／分店等字與空白標點，英文小寫。"""
+    return _NAME_DROP.sub("", str(s or "").lower())
+
+
+def _dist2(a, b):
+    dy = (a[0] - b[0]) * 111000
+    dx = (a[1] - b[1]) * 111000 * math.cos(math.radians(a[0]))
+    return dx * dx + dy * dy
+
+
+STRONG_M = 400   # 名稱很像（5 字以上、一個依序包含另一個）時的距離上限：觀光署座標常差 100～400 公尺
+
+
+def _subseq(short, long):
+    it = iter(long)
+    return all(ch in it for ch in short)
+
+
+def same_place(a, b, limit_m):
+    """兩筆是不是同一個地方（a、b：[lat, lon, name, ...]）：
+    - 名稱很像（較短的 5 字以上，且依序出現在另一個裡，例：航空港旋轉／航空港360度景觀旋轉）：STRONG_M 公尺內；
+    - 名稱一個包含另一個（至少 2 字），或開頭 3 個字相同：limit_m 公尺內。"""
+    ka, kb = name_key(a[2]), name_key(b[2])
+    if len(ka) < 2 or len(kb) < 2:
+        return False
+    s, l = (ka, kb) if len(ka) <= len(kb) else (kb, ka)
+    if len(s) >= 5 and _subseq(s, l):
+        lim = max(limit_m, STRONG_M)
+    elif s in l or (len(s) >= 3 and ka[:3] == kb[:3]):
+        lim = limit_m
+    else:
+        return False
+    return _dist2(a, b) <= lim * lim
+
+
+def _grid(rows):
+    g = {}
+    for r in rows:
+        g.setdefault((int(r[0] * 1000), int(r[1] * 1000)), []).append(r)
+    return g
+
+
+CHAIN_M = 40
+FOODISH = {"food", "drink", "conv", "market"}
+
+
+def dedupe(base, extra, limit_m=80):
+    """extra 裡和 base 是同一個地方的去掉（base 優先）。連鎖（第 8 欄＝1，名稱是公司名）改看距離：
+    CHAIN_M 公尺內 base 有餐飲類的點就去掉。回傳留下的 extra（只留前 7 欄）。"""
+    g, out = _grid(base), []
+    for r in extra:
+        a, b = int(r[0] * 1000), int(r[1] * 1000)
+        near = [x for i in range(-5, 6) for j in range(-5, 6) for x in g.get((a + i, b + j), ())]   # ±約 500 m（STRONG_M）
+        chain = len(r) > 7 and r[7]
+        if chain and any(len(x) > 5 and x[5] in FOODISH and _dist2(r, x) <= CHAIN_M * CHAIN_M for x in near):
+            continue
+        if not any(same_place(r, x, limit_m) for x in near):
+            out.append(r[:7])
+    return out
+
+
+def series_dir(site_dir):
+    return Path(site_dir).parent / "series"
+
+
+def load_extras(site_dir):
+    """{格子: [[lat, lon, name, cat, kind, sub, src], ...]}；沒有檔案＝{}。"""
+    try:
+        doc = json.loads((series_dir(site_dir) / EXTRA_FILE).read_text(encoding="utf-8"))
+        return doc.get("tiles") or {} if isinstance(doc, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def put_tile(d, key, osm_rows, extras, limit_m=80):
+    """寫一格：OSM 的點＋這格的補充點（和 OSM 重複的不放）。回傳 index 的部分欄位 {n, x}。"""
+    osm_rows = [r for r in osm_rows if len(r) < 7]
+    add = dedupe(osm_rows, (extras or {}).get(key) or [], limit_m)
+    rows = osm_rows + add
+    rows.sort(key=lambda p: (p[0], p[1], p[2]))
+    write_tile(d, key, rows)
+    return {"n": len(rows), "x": len(add)} if add else {"n": len(rows)}
+
+
+def _read_rows(d, key):
+    try:
+        rows = json.loads((Path(d) / ("t_%s.json" % key)).read_text(encoding="utf-8"))
+        return rows if isinstance(rows, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def apply_extras(cfg, site_dir, now, extras=None, limit_m=80):
+    """補充點重新併進所有格子（補充來源更新後用）。還沒抓過 OSM 的格子也放補充點（index 沒有 at＝仍算沒抓過）。回傳 (格數, 補充筆數)。"""
+    d = out_dir(site_dir)
+    extras = load_extras(site_dir) if extras is None else extras
+    tiles = dict((read_index(d) or {}).get("tiles") or {})
+    keys = set(all_keys(cfg)) | set(tiles) | set(extras)
+    n_tiles = n_add = 0
+    for key in sorted(keys, key=split_key):
+        t = tiles.get(key) or {}
+        osm = _read_rows(d, key) if t.get("at") and t.get("n") else []
+        if not t.get("at") and not extras.get(key):
+            tiles.pop(key, None)
+            write_tile(d, key, [])
+            continue
+        part = put_tile(d, key, osm, extras, limit_m)
+        new = {k: v for k, v in t.items() if k not in ("n", "x")}
+        new.update(part)
+        tiles[key] = new
+        n_tiles += 1
+        n_add += part.get("x", 0)
+    write_index(d, cfg, tiles, now)
+    return n_tiles, n_add
+
+
 # ---------- 連線 ----------
 def _host(ep):
     return urllib.parse.urlsplit(ep).netloc or ep
@@ -374,11 +504,12 @@ def summary(cfg, tiles, now):
     limit = timedelta(days=cfg["max_age_days"])
 
     def stat(keys):
-        done = [k for k in keys if k in tiles]
+        done = [k for k in keys if (tiles.get(k) or {}).get("at")]
         ats = [a for a in (_parse_at(tiles[k].get("at")) for k in done) if a]
         return {"tiles": len(keys), "done": len(done), "pending": len(keys) - len(done),
                 "expired": sum(1 for a in ats if now - a > limit), "with_data": sum(1 for k in done if tiles[k].get("n")),
-                "pois": sum(int(tiles[k].get("n") or 0) for k in done),
+                "pois": sum(int((tiles.get(k) or {}).get("n") or 0) for k in keys),
+                "extra": sum(int((tiles.get(k) or {}).get("x") or 0) for k in keys),
                 "oldest": min(ats).isoformat(timespec="seconds") if ats else None,
                 "newest": max(ats).isoformat(timespec="seconds") if ats else None}
 
@@ -399,7 +530,8 @@ def write_index(d, cfg, tiles, now):
         "grid": cfg["grid"],
         "key": "ix_iy；ix=floor((lon-origin_lon)/tile)，iy=floor((lat-origin_lat)/tile)；檔名 t_<ix>_<iy>.json",
         "regions": cfg["regions"],
-        "fields": ["lat", "lon", "name", "cat", "kind", "sub"],
+        "fields": ["lat", "lon", "name", "cat", "kind", "sub", "src"],
+        "src": dict(EXTRA_SRC, _說明="第 7 欄有值＝補充來源（不是 OSM），已和 OSM 去重；沒有第 7 欄＝OpenStreetMap。tiles[k].x＝這格的補充筆數；沒有 at＝還沒抓過 OSM"),
         "cats": CAT_NAMES,
         "subs": [{"id": x[0], "name": x[1], "icon": x[2], "color": x[3], "cat": x[4], "kinds": x[5]} for x in SUBS],   # kinds：舊格式（5 欄）用類型對應
         "unnamed": "名稱空白＝OSM 沒有名稱（停車場、加油、廁所、ATM 等也收），畫面用細分類名稱代替",
@@ -423,7 +555,7 @@ def plan(cfg, tiles, now):
     never, oldq, expired = [], [], []
     for k in all_keys(cfg):
         t = tiles.get(k)
-        if not t:
+        if not t or not t.get("at"):   # 只有補充點、還沒抓過 OSM 的也算沒抓過
             never.append(k)
             continue
         at = _parse_at(t.get("at"))
@@ -444,6 +576,7 @@ def refresh(cfg, site_dir, now, sleep=time.sleep, clock=time.monotonic, on_item=
     tiles = dict((old or {}).get("tiles") or {})
     due = plan(cfg, tiles, now)
     todo = due[:cfg["max_tiles_per_run"]]
+    extras = load_extras(site_dir)
     res = {"fetched": [], "failed": [], "errors": [], "stopped": None, "due": len(due), "planned": len(todo)}
     t0, fails = clock(), 0
     try:
@@ -474,13 +607,13 @@ def refresh(cfg, site_dir, now, sleep=time.sleep, clock=time.monotonic, on_item=
                 continue
             fails = 0
             pois = tile_pois(cfg, key, els)
-            prev = int((tiles.get(key) or {}).get("n") or 0)
+            t = tiles.get(key) or {}
+            prev = int(t.get("n") or 0) - int(t.get("x") or 0) if t.get("at") else 0   # 只比 OSM 的筆數（不含補充點）
             if prev >= MIN_GUARD and len(pois) < prev * cfg["min_keep_ratio"]:
                 res["failed"].append(key)
                 res["errors"].append("格 %s：筆數從 %d 掉到 %d，保留舊資料" % (key, prev, len(pois)))
                 continue
-            write_tile(d, key, pois)
-            tiles[key] = {"n": len(pois), "at": now.isoformat(timespec="seconds"), "q": QUERY_VER}
+            tiles[key] = dict(put_tile(d, key, pois, extras), at=now.isoformat(timespec="seconds"), q=QUERY_VER)
             res["fetched"].append(key)
     finally:
         if res["fetched"] or old is None:
@@ -506,6 +639,7 @@ def import_cache(cfg, cache_dir, site_dir, now, cache_origin=(24.40, 120.95), ca
     ox, oy = round(ox), round(oy)
     d = out_dir(site_dir)
     tiles = dict((read_index(d) or {}).get("tiles") or {})
+    extras = load_extras(site_dir)
     n_in, n_skip = 0, 0
     for p in sorted(Path(cache_dir).glob("raw_*_*.json")):
         try:
@@ -521,8 +655,7 @@ def import_cache(cfg, cache_dir, site_dir, now, cache_origin=(24.40, 120.95), ca
             n_skip += 1
             continue
         pois = tile_pois(cfg, key, els if isinstance(els, list) else [])
-        write_tile(d, key, pois)
-        tiles[key] = {"n": len(pois), "at": at.isoformat(), "q": 1}
+        tiles[key] = dict(put_tile(d, key, pois, extras), at=at.isoformat(), q=1)
         n_in += 1
     write_index(d, cfg, tiles, now)
     return n_in, n_skip
