@@ -90,6 +90,8 @@ class NonFood(unittest.TestCase):
         self.assertEqual(cls("台北車站", railway="station")[0], "train")
         self.assertEqual(cls("桃園高鐵站", railway="station"), ("hsr", "~"))
         self.assertEqual(cls("某轉運站", amenity="bus_station")[:1], ("terminal",))
+        self.assertEqual(osm("中壢客運總站", railway="station")[5:9], ["bus", "", "terminal", "~"])   # 客運站標成 station：改轉運站（推測）
+        self.assertEqual(cls("中壢火車站", railway="station")[0], "train")
         self.assertEqual(osm("某轉運站", amenity="bus_station")[5], "bus")
         self.assertEqual(cls("", amenity="parking"), ("carpark", ""))
         self.assertEqual(cls("某民宿", tourism="guest_house")[0], "bnb")
@@ -119,6 +121,27 @@ class Structure(unittest.TestCase):
         doc = T.taxonomy_doc(poi.CAT_NAMES, poi.SUBS)
         self.assertEqual(len(doc["scenarios"]), len(T.SCENARIOS))
         self.assertEqual(sum(len(s["cls"]) for s in doc["subs"]), len(T.CLS))
+
+    def test_modes_and_brands(self):
+        import re
+        for m in T.MODES:
+            self.assertTrue(all(c in T.CLS_INFO for c in (m[4] or [])), m[0])
+            self.assertTrue(all(c in T.CLS_INFO for k in m[5] for c in k[1]), m[0])
+        home = next(m for m in T.MODES if m[0] == "home")
+        for need in ("primary", "trad", "park", "elec", "home", "hospital", "train"):   # 買房看環境：學校、市場、公園、家電、家具、醫院、交通
+            self.assertIn(need, home[4])
+        ids = [b[0] for b in T.BRANDS]
+        self.assertEqual(len(ids), len(set(ids)))
+        def brand(name):
+            return next((b[0] for b in T.BRANDS if re.search(b[5], name, re.I)), None)
+        self.assertEqual(brand("7-ELEVEN 中壢門市"), "7eleven")
+        self.assertEqual(brand("星巴克 中壢站前門市"), "starbucks")
+        self.assertEqual(brand("全聯福利中心"), "pxmart")
+        self.assertIsNone(brand("阿婆雙胞胎"))
+        self.assertTrue(all(len(b[2]) <= 6 for b in T.BRANDS))   # 徽章字：中文最多 4、英文最多 6
+        self.assertTrue(all(re.fullmatch(r"#[0-9a-f]{6}", x) for b in T.BRANDS for x in b[3:5]))
+        doc = T.taxonomy_doc(poi.CAT_NAMES, poi.SUBS)
+        self.assertEqual({c["id"] for c in doc["cats"]}, set(T.CAT_COLORS))
 
     def test_scenario_matching(self):
         """情境比對規則（地圖端照這個實作）：小類在名單，且 any 有一個、none 都沒有。"""

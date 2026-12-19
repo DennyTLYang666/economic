@@ -573,11 +573,67 @@ def write_index(d, cfg, tiles, now):
         "tiles": {k: tiles[k] for k in sorted(tiles, key=split_key)},
         "summary": summary(cfg, tiles, now),
     }
+    nn, scc = write_names(d, cfg, tiles, now)
+    doc["search"] = {"file": "names.json", "n": nn, "note": "店名搜尋索引（全區，第一次搜尋才載入）"}
+    doc["scen_counts"] = scc   # 每個情境全區符合幾個點：太少的情境地圖上標「資料少」
     write_pair(Path(d) / "index.json", doc, "data/site/%s/index.json" % SUBDIR)
     lic = Path(d) / "LICENSE.md"
     if not lic.exists() or lic.read_text(encoding="utf-8") != LICENSE_MD:
         atomic_write(lic, LICENSE_MD)
     return doc
+
+
+def district_centers():
+    """桃園各區中心點（和天氣用同一份設定），給搜尋結果標「約在哪一區」。讀不到就空的。"""
+    try:
+        cfg = json.loads((Path(__file__).resolve().parent.parent / "config" / "weather.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    locs = cfg.get("locations") or cfg.get("districts") or []
+    return [[x["id"], x["lat"], x["lon"]] for x in locs if isinstance(x, dict) and x.get("id") and "lat" in x and "lon" in x]
+
+
+NAMES_SKIP = {"stop"}   # 公車站牌太多又重名，不放進搜尋
+
+
+def write_names(d, cfg, tiles, now):
+    """搜尋用的店名索引 names.json／.js（地圖第一次搜尋才載入）：全區有名稱的點，不只畫面上已載入的格子。
+    每格 [[名稱, 緯度偏移, 經度偏移, 小類索引], …]；偏移＝(座標−格子西南角)×1e4（約 11 m），小類索引對 taxonomy.cls 的順序。"""
+    g = cfg["grid"]
+    ci = {c[0]: i for i, c in enumerate(poi_tax.CLS)}
+    out, n = {}, 0
+    scen = [(x[0], set(x[4]), set(x[5]), set(x[6])) for x in poi_tax.SCENARIOS]
+    scc = {x[0]: 0 for x in scen}
+    for key in sorted(tiles, key=split_key):
+        if not (tiles[key] or {}).get("n"):
+            continue
+        try:
+            rows = json.loads((Path(d) / ("t_%s.json" % key)).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        ix, iy = split_key(key)
+        la0, lo0 = g["origin_lat"] + iy * g["tile"], g["origin_lon"] + ix * g["tile"]
+        keep = []
+        for r in rows if isinstance(rows, list) else []:
+            c = r[7] if len(r) > 7 else ""
+            at = set(str(r[8] if len(r) > 8 else "").split(",")) - {""}
+            for sid, cl, anyset, noneset in scen:
+                if c in cl and (not anyset or at & anyset) and not (at & noneset):
+                    scc[sid] += 1
+            if len(r) < 3 or not r[2]:
+                continue
+            if c in NAMES_SKIP:
+                continue
+            keep.append([r[2], round((r[0] - la0) * 1e4), round((r[1] - lo0) * 1e4), ci.get(c, -1)])
+        if keep:
+            out[key] = keep
+            n += len(keep)
+    doc = {"version": 1, "updated": now.isoformat(timespec="seconds"), "grid": g, "n": n, "scale": 1e4,
+           "fields": ["name", "dlat", "dlon", "cls"], "cls": [c[0] for c in poi_tax.CLS],
+           "note": "搜尋用；公車站牌與沒有名稱的點不放。授權同格子（OSM ODbL；補充來源依政府資料開放授權）。",
+           "districts": district_centers(), "districts_note": "各區中心點（取自 config/weather.json）；搜尋結果標「約○○區」＝離哪個中心最近，邊界附近可能不準", "tiles": out}
+    write_pair(Path(d) / "names.json", doc, "data/site/%s/names.json" % SUBDIR)
+    return n, scc
 
 
 # ---------- 排程 ----------

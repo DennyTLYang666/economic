@@ -252,6 +252,8 @@ KIND_CLS = {
     "interior_decoration": "home", "kitchen": "home", "bed": "home", "paint": "home", "books": "books", "stationery": "books",
     "pet": "pet", "sports": "sports", "outdoor": "sports", "bicycle": "sports", "variety_store": "variety", "cosmetics": "variety",
 }
+BUS_NAME = _rx(r"客運|轉運|巴士|公車|bus")
+RAIL_NAME = _rx(r"火車|臺鐵|台鐵|車站$|高鐵|捷運|機場")
 NAME_NONFOOD = {   # 中類 → [(小類, 名稱關鍵字)]：類型分不清時用名稱（推測）
     "conv": [("c711", _rx(r"7-?eleven|7-11|統一超商|小7|seven")), ("cfamily", _rx(r"全家|family ?mart")), ("chilife", _rx(r"萊爾富|hi-?life")),
              ("cok", _rx(r"\bok\b|ok超商|ok便利|來來"))],
@@ -386,6 +388,8 @@ def fine(sub, kind, name, tags=None):
             cls = "church"
         elif sub == "worship" and rel in ("taoist", "buddhist", "chinese_folk", "confucian") and kind != "wayside_shrine":
             cls = "temple"
+        elif sub == "rail" and BUS_NAME.search(name) and not RAIL_NAME.search(name):   # 客運站常被標成 station
+            cls, guessed = "terminal", True
         elif sub == "clinic" and str(tags.get("healthcare:speciality") or "").startswith(("traditional_chinese", "acupuncture")):
             cls = "tcm"
         elif sub == "clinic" and str(tags.get("healthcare:speciality") or "") in ("dentistry", "orthodontics"):
@@ -407,17 +411,103 @@ def fine(sub, kind, name, tags=None):
     return cls, attrs_of(tags, cls, name, guessed)
 
 
+# ---------- 地圖用：大類顏色、用途、連鎖品牌 ----------
+# 地圖上的點與圖示外框只用 6 種大類顏色（中類 35 種顏色分不出來；Denny 2026-12-19：「圖示風格及顏色很難理解」）
+CAT_COLORS = {"food": "#e8710a", "daily": "#2e7d32", "transit": "#1565c0", "health": "#d32f2f", "culture": "#8e24aa", "other": "#546e7a"}
+
+# 用途（地圖上方的模式）：(id, 名稱, 圖示, 說明, 要開的小類, 重點距離表 [(標籤, [小類…], 注意)])
+#   注意＝True：有些人在意的設施（只列距離，不下好壞結論）
+_SCHOOL = ["kinder", "primary", "junior", "senior", "univ"]
+_MARKET = ["supermarket", "hyper", "trad", "fresh", "mall"]
+_PARK = ["park", "playground", "gym", "pool", "stadium"]
+_EAT = ["bento", "rice", "casual", "stirfry", "noodle", "dumpling", "breakfast", "burger", "meal_other", "intl", "hotpot", "bbq", "steak", "seafood", "veg", "buffet"]
+_CONV = ["c711", "cfamily", "chilife", "cok", "conv_other"]
+MODES = [
+    ("all", "看這一區", "🧭", "這一帶有什麼：各大類數量與最近的點", None, [
+        ("超商", _CONV, False), ("超市市場", ["supermarket", "hyper", "trad", "mall"], False), ("吃飯", _EAT, False), ("車站", ["train", "hsr", "mrt"], False),
+        ("公車", ["stop", "terminal"], False), ("停車場", ["carpark"], False), ("診所", ["general", "dental", "tcm"], False), ("學校", _SCHOOL, False)]),
+    ("visit", "業務跑點", "💼", "停車、超商、吃飯、咖啡、廁所、ATM：跑客戶時最常找的", _CONV + _EAT + ["coffee", "teahouse", "tea", "carpark", "motopark", "gas", "toilet", "atm", "bank", "post"], [
+        ("停車場", ["carpark"], False), ("機車停車", ["motopark"], False), ("超商", _CONV, False), ("吃飯", _EAT, False),
+        ("咖啡（可坐）", ["coffee", "teahouse"], False), ("廁所", ["toilet"], False), ("ATM／銀行", ["atm", "bank"], False), ("加油站", ["gas"], False)]),
+    ("home", "買房看環境", "🏡", "學校、市場、公園、交通、醫療、家電家具：買方看生活圈", _SCHOOL + _MARKET + _PARK + _CONV + ["train", "hsr", "mrt", "terminal", "stop", "hospital", "general", "dental", "pharmacy", "drugstore",
+        "elec", "home", "bank", "post", "police", "library", "office", "temple", "shrine", "funeral", "gas", "carpark"], [
+        ("幼兒園", ["kinder"], False), ("國小", ["primary"], False), ("國中", ["junior"], False), ("高中職", ["senior"], False),
+        ("傳統市場", ["trad"], False), ("超市量販", ["supermarket", "hyper"], False), ("公園", ["park", "playground"], False),
+        ("火車／高鐵／捷運", ["train", "hsr", "mrt"], False), ("公車站", ["stop", "terminal"], False), ("醫院", ["hospital"], False), ("診所", ["general", "dental", "tcm"], False),
+        ("家電 3C", ["elec"], False), ("家具家居五金", ["home"], False), ("超商", _CONV, False),
+        ("宮廟", ["temple", "shrine"], True), ("禮儀殯葬", ["funeral"], True), ("加油站", ["gas"], True)]),
+    ("care", "保險服務", "🛡️", "醫院、診所、藥局、長照、公所、銀行郵局：服務客戶會用到", ["hospital", "general", "dental", "tcm", "rehab", "pharmacy", "drugstore", "elder", "child", "social",
+        "office", "police", "community", "bank", "atm", "post", "carpark", "motopark"] + _CONV, [
+        ("醫院", ["hospital"], False), ("一般診所", ["general"], False), ("牙醫", ["dental"], False), ("中醫", ["tcm"], False), ("復健", ["rehab"], False),
+        ("藥局", ["pharmacy"], False), ("長照護理", ["elder"], False), ("區公所／機關", ["office"], False), ("郵局", ["post"], False), ("銀行", ["bank"], False), ("停車場", ["carpark"], False)]),
+    ("trip", "旅遊探索", "🧳", "景點、公園、小吃點心、伴手禮、咖啡、住宿、車站", ["sight", "museum", "culture", "camp", "park", "playground", "temple", "hotel", "bnb", "fried", "oldsnack", "savory", "snack_other",
+        "gift", "confectionery", "coffee", "teahouse", "tea", "bakery", "cake", "icecream", "casual", "noodle", "train", "hsr", "mrt", "terminal", "carpark", "toilet"] + _CONV, [
+        ("景點", ["sight", "museum", "culture"], False), ("公園", ["park"], False), ("小吃點心", ["fried", "oldsnack", "savory", "casual"], False),
+        ("伴手禮", ["gift", "confectionery"], False), ("咖啡", ["coffee"], False), ("住宿", ["hotel", "bnb"], False), ("車站", ["train", "hsr", "mrt", "terminal"], False),
+        ("停車場", ["carpark"], False), ("廁所", ["toilet"], False)]),
+]
+
+# 連鎖品牌：地圖上用「品牌色底＋簡稱」的文字徽章辨識店家（不是官方標誌，不用商標圖檔）。
+# (id, 名稱, 簡稱（徽章字：中文最多 4 字、英文最多 6 字）, 底色, 字色, 店名比對 regex)；比對店名，第一個符合的算
+BRANDS = [
+    ("7eleven", "7-ELEVEN", "7-11", "#00754a", "#ffffff", r"7-?ELEVEN|7-?11|統一超商"),
+    ("family", "全家便利商店", "全家", "#0a7cc1", "#ffffff", r"全家(?!福)|FamilyMart"),
+    ("hilife", "萊爾富", "萊爾富", "#d7000f", "#ffffff", r"萊爾富|Hi-?Life"),
+    ("okmart", "OK 超商", "OK", "#e5001c", "#ffffff", r"OK超商|OK・?mart|OK便利"),
+    ("pxmart", "全聯", "全聯", "#00489d", "#ffffff", r"全聯"),
+    ("carrefour", "家樂福", "家樂福", "#1f4e9c", "#ffffff", r"家樂福|Carrefour"),
+    ("costco", "好市多", "好市多", "#d8232a", "#ffffff", r"好市多|Costco"),
+    ("rtmart", "大潤發", "大潤發", "#d0102b", "#ffffff", r"大潤發"),
+    ("simplemart", "美廉社", "美廉社", "#e94709", "#ffffff", r"美廉社"),
+    ("poya", "寶雅", "寶雅", "#e4007f", "#ffffff", r"寶雅"),
+    ("watsons", "屈臣氏", "屈臣氏", "#00a0a0", "#ffffff", r"屈臣氏|Watsons"),
+    ("cosmed", "康是美", "康是美", "#c6007e", "#ffffff", r"康是美|COSMED"),
+    ("greattree", "大樹藥局", "大樹", "#00913a", "#ffffff", r"大樹藥局"),
+    ("starbucks", "星巴克", "星巴克", "#00704a", "#ffffff", r"星巴克|Starbucks"),
+    ("louisa", "路易莎咖啡", "路易莎", "#2b2b2b", "#ffffff", r"路易莎|Louisa"),
+    ("85c", "85度C", "85°C", "#b5121b", "#ffffff", r"85度C|85°C|85℃"),
+    ("cama", "cama café", "cama", "#4a3428", "#ffffff", r"cama ?caf|cama咖啡"),
+    ("mcd", "麥當勞", "麥當勞", "#da291c", "#ffffff", r"麥當勞|McDonald"),
+    ("kfc", "肯德基", "KFC", "#a3080c", "#ffffff", r"肯德基|KFC"),
+    ("mos", "摩斯漢堡", "摩斯", "#00843d", "#ffffff", r"摩斯|MOS ?Burger"),
+    ("burgerking", "漢堡王", "漢堡王", "#d62300", "#ffffff", r"漢堡王|Burger ?King"),
+    ("pizzahut", "必勝客", "必勝客", "#c8102e", "#ffffff", r"必勝客|Pizza ?Hut"),
+    ("dominos", "達美樂", "達美樂", "#006491", "#ffffff", r"達美樂|Domino"),
+    ("bafang", "八方雲集", "八方", "#c40d20", "#ffffff", r"八方雲集"),
+    ("50lan", "50嵐", "50嵐", "#f2c200", "#1d1d1d", r"50嵐"),
+    ("chingshin", "清心福全", "清心", "#e8380d", "#ffffff", r"清心福全"),
+    ("milksha", "迷客夏", "迷客夏", "#2e6b3f", "#ffffff", r"迷客夏|Milksha"),
+    ("coco", "CoCo都可", "CoCo", "#e95513", "#ffffff", r"CoCo ?都可|都可茶飲|CoCo Fresh"),
+    ("kebuke", "可不可熟成紅茶", "可不可", "#1f3a5f", "#ffffff", r"可不可"),
+    ("wushiland", "五桐號", "五桐號", "#6b3e26", "#ffffff", r"五桐號"),
+    ("sushiro", "壽司郎", "壽司郎", "#d7000f", "#ffffff", r"壽司郎"),
+    ("kura", "藏壽司", "藏壽司", "#1d1d1d", "#ffffff", r"藏壽司"),
+    ("cpc", "台灣中油", "中油", "#00589f", "#ffffff", r"中油|CPC"),
+    ("fpcc", "台塑石油", "台塑", "#d7000f", "#ffffff", r"台塑石油|台亞"),
+    ("post", "中華郵政", "郵局", "#007a3d", "#ffffff", r"郵局|中華郵政"),
+    ("ikea", "IKEA", "IKEA", "#0058a3", "#ffdb00", r"IKEA|宜家"),
+    ("tsannkuen", "燦坤", "燦坤", "#e60012", "#ffffff", r"燦坤"),
+    ("elifemall", "全國電子", "全國電子", "#d7000f", "#ffffff", r"全國電子"),
+    ("testrite", "特力屋", "特力屋", "#f39800", "#1d1d1d", r"特力屋|HOLA"),
+    ("nitori", "宜得利", "宜得利", "#00843d", "#ffffff", r"宜得利|NITORI"),
+    ("uniqlo", "UNIQLO", "UNIQLO", "#e60012", "#ffffff", r"UNIQLO"),
+    ("daiso", "大創", "大創", "#e4007f", "#ffffff", r"大創|DAISO"),
+]
+
 def taxonomy_doc(cat_names, subs):
     """給 index.json 的 taxonomy 區塊（兩張地圖共用同一份定義）。subs：poi.SUBS。"""
     return {
         "version": 1,
         "levels": ["cat（大類）", "sub（中類）", "cls（小類）"],
         "fields": "每筆第 8 欄＝小類 id、第 9 欄＝屬性代碼（逗號分隔）；沒有第 8 欄的舊資料用中類的 default 小類（類型對不上中類時用 index.subs[].kinds 對回）",
-        "cats": [{"id": k, "name": v} for k, v in cat_names.items()],
+        "cats": [{"id": k, "name": v, "color": CAT_COLORS.get(k, "#757575")} for k, v in cat_names.items()],
         "subs": [{"id": s[0], "cat": s[4], "cls": CLS_OF_SUB.get(s[0], []), "default": DEFAULT_CLS.get(s[0])} for s in subs],
         "cls": [{"id": c[0], "name": c[1], "icon": c[2], "sub": c[3]} for c in CLS],
         "attrs": ATTRS,
         "cuisines": CUISINES,
+        "modes": [{"id": m[0], "name": m[1], "icon": m[2], "note": m[3], "cls": m[4], "key": [{"label": k[0], "cls": k[1], "care": k[2]} for k in m[5]]} for m in MODES],
+        "brands": [{"id": b[0], "name": b[1], "short": b[2], "bg": b[3], "fg": b[4], "rx": b[5]} for b in BRANDS],
+        "brand_note": "品牌徽章＝品牌色底＋簡稱文字，只用來辨識店家；不是官方標誌，也沒有使用商標圖檔。",
         "scenarios": [{"id": s[0], "name": s[1], "icon": s[2], "group": s[3], "cls": s[4], "any": s[5], "none": s[6], "note": s[7]} for s in SCENARIOS],
         "rules": "標註＝依 OSM 標籤；屬性有「~」＝分類依名稱推測、「c~」＝料理別依名稱推測。外帶、座位、24 小時、素食只在 OSM 有標時記錄，沒標＝未知，不可當成沒有。"
                  "情境：小類在 cls 裡，且（any 不是空的時）至少有一個 any 屬性、沒有任何 none 屬性。",
