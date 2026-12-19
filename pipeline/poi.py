@@ -279,6 +279,8 @@ def make_row(lat, lon, name, kind, sub, src="", tags=None):
     """一筆 POI：[lat, lon, name, 大類, 類型, 中類, 來源, 小類, 屬性]。中類以小類的上層為準（例：amenity=restaurant 但名稱是早餐店 → 早餐）。"""
     cls, attr = poi_tax.fine(sub, kind, name, tags)
     sub = poi_tax.CLS_INFO[cls][3]
+    if src and "~" not in attr.split(","):   # 補充來源只有名稱：一律是推測
+        attr = ",".join(["~"] + [x for x in attr.split(",") if x])
     return [round(lat, 5), round(lon, 5), name, SUB_INFO[sub][4], str(kind)[:40], sub, src or "", cls, attr]
 
 
@@ -709,7 +711,8 @@ def upgrade(cfg, site_dir, now):
         if changed:
             write_tile(d, key, rows)
             n += 1
-    write_index(d, cfg, tiles, now)
+    if n:   # 沒有改到格子就不重寫 index（更新時間不動）
+        write_index(d, cfg, tiles, now)
     return n
 
 

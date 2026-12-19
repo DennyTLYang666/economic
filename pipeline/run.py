@@ -375,6 +375,15 @@ def main(argv=None):
             src["weather"].update(ok=False, error=str(e)[:200])
             problems.append("天氣預報：" + str(e)[:160])
 
+    # ---------- 地圖機能：舊格式格子補小類（不連網；分類規則或欄位改版後，還沒重抓的格子先用類型＋店名換成新格式） ----------
+    if (plan_poi or plan_food) and old_p:
+        try:
+            n_up = poi.upgrade(pcfg, out, now)
+            if n_up:
+                log("地圖機能：%d 格換成新格式（小類）" % n_up)
+        except (ValueError, KeyError, TypeError, OSError) as e:
+            problems.append("地圖機能升級：" + str(e)[:160])
+
     # ---------- 地圖機能補充來源（在地美食；每月重做一次，併進格子時和 OSM 去重） ----------
     if plan_food:
         prog.stage("地圖機能補充（觀光署餐飲、食藥署餐飲場所）")

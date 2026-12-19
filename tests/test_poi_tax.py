@@ -50,6 +50,10 @@ class Food(unittest.TestCase):
         self.assertIn("vg", cls("某素食", amenity="restaurant", **{"diet:vegetarian": "only"})[1].split(","))
         self.assertEqual(cls("某某", amenity="restaurant"), ("meal_other", ""))           # 分不出來：其他餐廳，不亂猜料理別
         self.assertEqual(cls("麵包坊", amenity="restaurant")[0], "bakery")                 # 「麵包」不是麵店
+        self.assertEqual(cls("悟食水餃專賣店", amenity="restaurant", cuisine="chinese")[0], "dumpling")   # chinese 太籠統：看名稱
+        self.assertEqual(cls("某某", amenity="restaurant", cuisine="chinese"), ("stirfry", "cn"))
+        self.assertEqual(cls("新旺茶餐廳", amenity="cafe")[0], "stirfry")                  # 茶餐廳不是手搖飲
+        self.assertEqual(osm("嘉義檳榔", shop="deli")[5:8], ["shop", "", "shop_other"])   # 檳榔攤不算吃的
 
     def test_snacks_and_gifts(self):
         self.assertEqual(cls("竹圍雙胞胎", amenity="fast_food")[0], "oldsnack")

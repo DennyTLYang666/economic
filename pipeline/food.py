@@ -81,8 +81,6 @@ def row(lat, lon, name, src, hint=None):
     if hint == "drink" and r[7] == "meal_other":   # 名稱看不出來、手動補充說是飲料
         r = poi.make_row(float(lat), float(lon), clean_name(name), "beverages", "drink", src)
         r[7], r[5] = "drink_other", "drink"
-    if "~" not in r[8].split(","):
-        r[8] = ",".join(["~"] + [x for x in r[8].split(",") if x])
     return r
 
 

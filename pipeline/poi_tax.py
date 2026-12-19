@@ -152,6 +152,7 @@ def _rx(s):
 
 # 強關鍵字：名稱寫明了就以名稱為準（例：日式吃到飽 → 吃到飽）
 STRONG = [
+    ("stirfry", _rx(r"茶餐廳|港式飲茶|飲茶樓")),
     ("buffet", _rx(r"吃到飽|buffet|饗食天堂|饗饗|旭集|欣葉自助|漢來海港|島語")),
     ("fried", _rx(r"鹹酥雞|鹽酥雞|雞排|炸物|炸雞(?!.*(肯德基|麥當勞))|甘梅薯|炸彈蔥油餅")),
     ("oldsnack", _rx(r"雙胞胎|甜甜圈|雞蛋糕|地瓜球|車輪餅|紅豆餅|麻花捲|芝麻球|鯛魚燒|QQ球|donut|mister ?donut|多拿滋")),
@@ -268,6 +269,9 @@ NAME_NONFOOD = {   # 中類 → [(小類, 名稱關鍵字)]：類型分不清時
 }
 
 
+NOT_FOOD = _rx(r"檳榔|菸酒|香菸")
+
+
 def _has_food_name_hint(name):
     return any(rx.search(name) for _c, rx in STRONG + WEAK)
 
@@ -279,9 +283,12 @@ def food_cls(kind, name, tags=None):
         if rx.search(name):
             return c, True
     cus = [x.strip().lower() for x in str(tags.get("cuisine") or "").replace(",", ";").split(";") if x.strip()]
+    generic = None
     for x in cus:
         c = CUISINE_CLS.get(x)
-        if c and not (c == "stirfry" and len(cus) > 1):   # chinese＋其他：看其他
+        if c == "stirfry":   # chinese／cantonese 太籠統（水餃店也常標 chinese）：名稱看不出來才用
+            generic = generic or c
+        elif c:
             return c, False
     if kind in ("cafe", "coffee"):
         for c, rx in WEAK:
@@ -300,6 +307,8 @@ def food_cls(kind, name, tags=None):
             if kind == "fast_food" and CLS_INFO[c][3] in ("meal",) and c not in ("bento", "rice"):
                 continue
             return c, True
+    if generic:
+        return generic, False
     if kind == "fast_food":
         return "fastfood_other", False
     return "meal_other", False
@@ -366,7 +375,9 @@ def fine(sub, kind, name, tags=None):
     name = str(name or "")
     tags = tags or {}
     guessed = False
-    if sub in FOOD_SUBS or sub in ("food", "drink"):
+    if (sub in FOOD_SUBS or sub in ("food", "drink")) and NOT_FOOD.search(name):
+        cls, guessed = "shop_other", True   # 檳榔攤常被標成 deli／fast_food
+    elif sub in FOOD_SUBS or sub in ("food", "drink"):
         cls, guessed = food_cls(kind, name, tags)
     else:
         cls = None
@@ -401,9 +412,9 @@ def taxonomy_doc(cat_names, subs):
     return {
         "version": 1,
         "levels": ["cat（大類）", "sub（中類）", "cls（小類）"],
-        "fields": "每筆第 8 欄＝小類 id、第 9 欄＝屬性代碼（逗號分隔）；沒有第 8 欄的舊資料用 sub 當小類",
+        "fields": "每筆第 8 欄＝小類 id、第 9 欄＝屬性代碼（逗號分隔）；沒有第 8 欄的舊資料用中類的 default 小類（類型對不上中類時用 index.subs[].kinds 對回）",
         "cats": [{"id": k, "name": v} for k, v in cat_names.items()],
-        "subs": [{"id": s[0], "cat": s[4], "cls": CLS_OF_SUB.get(s[0], [])} for s in subs],
+        "subs": [{"id": s[0], "cat": s[4], "cls": CLS_OF_SUB.get(s[0], []), "default": DEFAULT_CLS.get(s[0])} for s in subs],
         "cls": [{"id": c[0], "name": c[1], "icon": c[2], "sub": c[3]} for c in CLS],
         "attrs": ATTRS,
         "cuisines": CUISINES,

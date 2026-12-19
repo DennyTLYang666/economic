@@ -37,7 +37,7 @@ button{cursor:pointer}
 .mapbox{position:relative;height:58vh;min-height:300px}
 #map{position:absolute;inset:0;background:#e9eef0}
 .over{position:absolute;left:50%;transform:translateX(-50%);z-index:800;background:rgba(29,42,46,.86);color:#fff;border-radius:999px;padding:6px 14px;font-size:13px;white-space:nowrap;pointer-events:none;max-width:92%;overflow:hidden;text-overflow:ellipsis}
-#zoomhint{top:10px}#busy{bottom:26px}#cap{top:44px;white-space:normal;text-align:center;font-size:12px;width:max-content}
+#zoomhint{top:54px}#busy{bottom:26px}#cap{top:44px;white-space:normal;text-align:center;font-size:12px;width:max-content}
 .mapbtns{position:absolute;right:10px;top:10px;z-index:800;display:flex;flex-direction:column;gap:8px}
 .mapbtns .btn{box-shadow:0 1px 4px rgba(0,0,0,.2)}
 .panel{background:var(--card)}
@@ -59,6 +59,16 @@ button{cursor:pointer}
 .chip .n{font-size:12px;color:var(--sub)}
 .chip[aria-pressed=false]{opacity:.45;background:#f1f3f4}
 .chip[aria-pressed=false] .ic{filter:grayscale(1)}
+.chip[aria-pressed=mixed]{border-style:dashed;border-color:var(--acc)}
+.chip.sm{min-height:44px;font-size:13px}
+.clsbox{margin:6px 0 4px;padding:6px 8px;border-left:3px solid var(--line);background:#fafbfb;border-radius:0 8px 8px 0}
+.clsbox .h{font-size:12.5px;color:var(--sub);margin:4px 0}
+.scgrp{margin:12px 0 4px;font-weight:600;font-size:14px}
+.sc[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+.sc[aria-pressed=true] .n{color:#e6f2f2}
+#scenbar{top:10px;pointer-events:auto;cursor:pointer;background:var(--acc);border:0;color:#fff;font:inherit;font-size:13px;min-height:36px}
+.tag{display:inline-block;font-size:11px;border-radius:4px;padding:0 5px;margin:2px 4px 0 0;background:#eef2f3;color:#455a64}
+.tag.g{background:#fff3e0;color:#8a5a00}
 .sub-h{display:flex;align-items:center;gap:6px;margin:12px 0 2px;font-weight:600;font-size:14px}
 .sub-h .n{font-weight:400;color:var(--sub);font-size:12px}
 .item{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:none;min-height:44px;padding:6px 2px}
@@ -125,10 +135,12 @@ dl.kv dt{color:var(--sub)}dl.kv dd{margin:0;word-break:break-word}
     <div id="zoomhint" class="over" hidden>放大地圖才會顯示機能點</div>
     <div id="busy" class="over" hidden>載入中…</div>
     <div id="cap" class="over" hidden></div>
+    <button id="scenbar" class="over" type="button" hidden></button>
   </section>
   <aside class="panel">
     <div class="tabs" role="tablist">
       <button role="tab" data-tab="near" aria-selected="true">附近</button>
+      <button role="tab" data-tab="scen" aria-selected="false">情境</button>
       <button role="tab" data-tab="cat" aria-selected="false">分類</button>
       <button role="tab" data-tab="note" aria-selected="false">筆記</button>
       <button role="tab" data-tab="about" aria-selected="false">說明</button>
@@ -139,8 +151,12 @@ dl.kv dt{color:var(--sub)}dl.kv dd{margin:0;word-break:break-word}
       <div id="nearhead" class="note"></div>
       <div id="nearlist"></div>
     </div>
+    <div class="pane" data-pane="scen" hidden>
+      <div class="note">選一個情境，地圖和「附近」只列符合的點；再按一次或按地圖上方的情境列取消。情境依 OSM 標註與名稱推測（推測的會標出來）；外帶、座位等沒標＝未知，不代表沒有。</div>
+      <div id="scens"></div>
+    </div>
     <div class="pane" data-pane="cat" hidden>
-      <div class="note">點分類開關地圖上的點；數字是目前畫面裡的筆數。設定會記在這個瀏覽器，也會放進分享連結。</div>
+      <div class="note">大類→中類→小類。點中類開關整類，按「小類」可以逐項開關；虛線＝部分開。數字是目前畫面裡的筆數。設定會記在這個瀏覽器，也會放進分享連結。</div>
       <div id="cats"></div>
     </div>
     <div class="pane notes" data-pane="note" hidden>
@@ -249,7 +265,8 @@ dl.kv dt{color:var(--sub)}dl.kv dd{margin:0;word-break:break-word}
     ix: null, grid: null, subs: new Map(), order: [], cats: {},
     tiles: new Map(),         // key → rows（已載入）
     loading: new Map(),       // key → promise
-    off: new Set(DEF_OFF),
+    off: new Set(),            // 關掉的小類 id
+    cls: new Map(), subCls: new Map(), subDef: new Map(), kindSub: new Map(), scens: [], scen: null,
     r: 500, point: null, pointGeo: false, pointLabel: '',
     notes: load(NOTES, []), showNotes: true
   };
@@ -326,21 +343,49 @@ dl.kv dt{color:var(--sub)}dl.kv dd{margin:0;word-break:break-word}
   const noteLayer = L.layerGroup().addTo(map);
 
   // ---------- 名稱、分類 ----------
-  const subOf = r => S.subs.get(r[5]) || S.subs.get(r[3]) || S.subs.get('other') || { id: 'other', name: '其他', icon: '📍', color: '#78909c', cat: 'other' };
-  const nameOf = r => r[2] || '（沒有名稱的' + subOf(r).name + '）';
+  const subOf = r => S.subs.get(r[5]) || S.subs.get(S.kindSub.get(r[4])) || S.subs.get(r[3]) || S.subs.get('other') || { id: 'other', name: '其他', icon: '📍', color: '#78909c', cat: 'other' };
+  const clsOf = r => {   // 舊格式（沒有小類）：用中類的預設小類（通常是「其他…」）
+    if (r.length > 7 && S.cls.has(r[7])) return r[7];
+    const sid = subOf(r).id, d = S.subDef.get(sid);
+    return d && S.cls.has(d) ? d : ((S.subCls.get(sid) || ['other']).slice(-1)[0]);
+  };
+  const clsInfo = r => S.cls.get(clsOf(r)) || { id: 'other', name: subOf(r).name, icon: subOf(r).icon, sub: subOf(r).id };
+  const attrsOf = r => new Set(String((r.length > 8 && r[8]) || '').split(',').filter(Boolean));
+  function scenOk(r) {
+    const sc = S.scen;
+    if (!sc.set.has(clsOf(r))) return false;
+    const at = attrsOf(r);
+    return (!sc.any.length || sc.any.some(a => at.has(a))) && !sc.none.some(a => at.has(a));
+  }
+  const visible = r => S.scen ? scenOk(r) : !S.off.has(clsOf(r));
+  const nameOf = r => r[2] || '（沒有名稱的' + clsInfo(r).name + '）';
   const kindOf = r => KL[r[4]] || '';
+  const ATTRN = (S.ix && S.ix.taxonomy && S.ix.taxonomy.attrs) || {};
+  const FOODISH_SUB = s => (S.subs.get(s) || {}).cat === 'food';
   const srcOf = r => (r.length > 6 && r[6]) || '';
 
   function card(r) {
-    const s = subOf(r), k = tinfo(keyOf(...tileIdx(r[0], r[1]))) || {};
-    const meta = [s.name, kindOf(r)].filter((x, i, a) => x && a.indexOf(x) === i).join('・');
+    const s = subOf(r), c = clsInfo(r), k = tinfo(keyOf(...tileIdx(r[0], r[1]))) || {}, at = attrsOf(r), src = srcOf(r);
+    const meta = [s.name, c.name !== s.name ? c.name : '', kindOf(r)].filter((x, i, a) => x && a.indexOf(x) === i).join('・');
     const kids = [
       E('div', { className: 't' },
-        E('span', { className: 'ic', style: 'background:' + s.color + '22' }, s.icon),
+        E('span', { className: 'ic', style: 'background:' + s.color + '22' }, c.icon || s.icon),
         E('div', null, E('b', null, nameOf(r)), E('div', { className: 'm' }, meta)))
     ];
     if (S.point) kids.push(E('div', { className: 'm', style: 'margin-top:4px' }, '離查詢點 ' + fmtD(dist(S.point, [r[0], r[1]])) + '（直線）'));
-    const src = srcOf(r);
+    const tags = [];
+    if (r.length > 7) tags.push(E('span', { className: 'tag' + (at.has('~') ? ' g' : '') }, at.has('~') ? '分類：依名稱推測' : '分類：OSM 標註'));
+    if (FOODISH_SUB(s.id)) {
+      tags.push(E('span', { className: 'tag' }, at.has('to') ? '只外帶' : at.has('ty') ? '可外帶' : at.has('tn') ? '不外帶' : '外帶：未知'));
+      tags.push(E('span', { className: 'tag' }, at.has('si') ? '有室內座位' : at.has('sn') ? '沒有室內座位' : '座位：未知'));
+      const cu = ['tw', 'cn', 'hk', 'jp', 'kr', 'sea', 'in', 'west', 'us'].filter(x => at.has(x)).map(x => ({ tw: '台式', cn: '中式', hk: '港式', jp: '日式', kr: '韓式', sea: '東南亞', in: '印度', west: '西式', us: '美式' })[x]);
+      if (cu.length) tags.push(E('span', { className: 'tag' + (at.has('c~') ? ' g' : '') }, cu.join('、') + (at.has('c~') ? '（推測）' : '')));
+    }
+    if (at.has('so')) tags.push(E('span', { className: 'tag' }, '有戶外座位'));
+    if (at.has('h24')) tags.push(E('span', { className: 'tag' }, '24 小時'));
+    if (at.has('vg')) tags.push(E('span', { className: 'tag' }, '素食'));
+    if (at.has('br')) tags.push(E('span', { className: 'tag' }, '連鎖品牌'));
+    if (tags.length) kids.push(E('div', { style: 'margin-top:4px' }, tags));
     kids.push(E('div', { className: 's' }, SRCN[src] || SRCN[''],
       !src && k.at ? E('div', null, 'OSM 抓取：' + day(k.at)) : null));
     kids.push(E('div', { className: 'a' },
@@ -376,9 +421,9 @@ dl.kv dt{color:var(--sub)}dl.kv dd{margin:0;word-break:break-word}
       if (!tr) continue;
       for (const r of tr) {
         if (!b.contains([r[0], r[1]])) continue;
-        const sid = subOf(r).id;
-        counts.set(sid, (counts.get(sid) || 0) + 1);
-        if (!S.off.has(sid)) rows.push(r);
+        const cid = clsOf(r);
+        counts.set(cid, (counts.get(cid) || 0) + 1);
+        if (visible(r)) rows.push(r);
       }
     }
     updateCounts(counts);
@@ -388,7 +433,7 @@ dl.kv dt{color:var(--sub)}dl.kv dd{margin:0;word-break:break-word}
       const taken = [];
       rows.slice(0, MAX_ICONS).forEach(r => {
         const s = subOf(r);
-        const span = E('span', { style: 'background:' + s.color }, s.icon);
+        const span = E('span', { style: 'background:' + s.color }, clsInfo(r).icon || s.icon);
         const m = L.marker([r[0], r[1]], { icon: L.divIcon({ className: 'pm', html: span, iconSize: [44, 44], iconAnchor: [22, 22] }), title: nameOf(r), keyboard: false });
         m.on('click', () => openCard(r));
         iconLayer.addLayer(m);
@@ -428,37 +473,84 @@ dl.kv dt{color:var(--sub)}dl.kv dd{margin:0;word-break:break-word}
   }
   map.on('moveend', onMove);
 
-  // ---------- 分類 ----------
-  const chipEls = new Map(), grpEls = [];
+  // ---------- 分類（大→中→小）與情境 ----------
+  const chipEls = new Map(), subEls = new Map(), scenEls = new Map();
+  let lastCounts = new Map();
+  function clsChip(id) {
+    const c = S.cls.get(id), n = E('span', { className: 'n' }, '');
+    const b = E('button', { className: 'chip sm', type: 'button', 'aria-pressed': 'true',
+      onclick: () => { if (S.off.has(id)) S.off.delete(id); else S.off.add(id); filtersChanged(); } },
+      E('span', { className: 'ic', style: 'background:' + ((S.subs.get(c.sub) || {}).color || '#999') + '26' }, c.icon || '📍'), c.name, n);
+    chipEls.set(id, { b, n });
+    return b;
+  }
   function buildCats() {
-    const box = $('#cats'); box.replaceChildren(); chipEls.clear(); grpEls.length = 0;
-    const cats = Object.keys(S.cats);
-    for (const c of cats) {
-      const subs = S.order.filter(s => s.cat === c);
+    const box = $('#cats'); box.replaceChildren(); chipEls.clear(); subEls.clear();
+    for (const cat of Object.keys(S.cats)) {
+      const subs = S.order.filter(s => s.cat === cat);
       if (!subs.length) continue;
-      const head = E('div', { className: 'grp' }, E('b', null, S.cats[c]),
-        E('button', { className: 'btn sm', type: 'button', onclick: () => { subs.forEach(s => S.off.delete(s.id)); filtersChanged(); } }, '全開'),
-        E('button', { className: 'btn sm', type: 'button', onclick: () => { subs.forEach(s => S.off.add(s.id)); filtersChanged(); } }, '全關'));
+      const all = subs.flatMap(s => S.subCls.get(s.id) || []);
+      const detail = E('div', { hidden: true });
+      const head = E('div', { className: 'grp' }, E('b', null, S.cats[cat]),
+        E('button', { className: 'btn sm', type: 'button', onclick: () => { all.forEach(id => S.off.delete(id)); filtersChanged(); } }, '全開'),
+        E('button', { className: 'btn sm', type: 'button', onclick: () => { all.forEach(id => S.off.add(id)); filtersChanged(); } }, '全關'),
+        all.length > subs.length ? E('button', { className: 'btn sm', type: 'button', 'aria-expanded': 'false', onclick: e => {
+          detail.hidden = !detail.hidden; e.currentTarget.setAttribute('aria-expanded', String(!detail.hidden)); e.currentTarget.textContent = detail.hidden ? '小類 ▾' : '小類 ▴'; } }, '小類 ▾') : null);
       const chips = E('div', { className: 'chips' });
       for (const s of subs) {
+        const kids = S.subCls.get(s.id) || [];
         const n = E('span', { className: 'n' }, '');
-        const b = E('button', { className: 'chip', type: 'button', 'aria-pressed': String(!S.off.has(s.id)), title: (s.kinds || []).map(k => KL[k] || k).slice(0, 12).join('、'),
-          onclick: () => { if (S.off.has(s.id)) S.off.delete(s.id); else S.off.add(s.id); filtersChanged(); } },
+        const b = E('button', { className: 'chip', type: 'button', 'aria-pressed': 'true', title: kids.map(id => S.cls.get(id).name).join('、'),
+          onclick: () => { const anyOn = kids.some(id => !S.off.has(id)); kids.forEach(id => anyOn ? S.off.add(id) : S.off.delete(id)); filtersChanged(); } },
           E('span', { className: 'ic', style: 'background:' + s.color + '26' }, s.icon), s.name, n);
-        chipEls.set(s.id, { b, n });
+        subEls.set(s.id, { b, n, kids });
         chips.append(b);
+        if (kids.length > 1) detail.append(E('div', { className: 'clsbox' }, E('div', { className: 'h' }, s.icon + ' ' + s.name), E('div', { className: 'chips' }, kids.map(clsChip))));
       }
-      box.append(head, chips);
+      box.append(head, chips, detail);
+    }
+    updateCounts(lastCounts);
+  }
+  function buildScens() {
+    const box = $('#scens'); box.replaceChildren(); scenEls.clear();
+    if (!S.scens.length) { box.append(E('p', { className: 'note' }, '這份資料還沒有情境定義（eco-data 舊版）。')); return; }
+    const groups = [];
+    S.scens.forEach(sc => { if (!groups.includes(sc.group)) groups.push(sc.group); });
+    for (const g of groups) {
+      box.append(E('div', { className: 'scgrp' }, g));
+      box.append(E('div', { className: 'chips' }, S.scens.filter(sc => sc.group === g).map(sc => {
+        const b = E('button', { className: 'chip sc', type: 'button', 'aria-pressed': 'false', title: sc.note || '',
+          onclick: () => setScen(S.scen && S.scen.id === sc.id ? null : sc.id) }, E('span', { className: 'ic' }, sc.icon), sc.name);
+        scenEls.set(sc.id, b);
+        return b;
+      })));
     }
   }
+  function setScen(id) {
+    const sc = S.scens.find(x => x.id === id) || null;
+    S.scen = sc ? Object.assign({}, sc, { set: new Set(sc.cls) }) : null;
+    scenEls.forEach((b, k) => b.setAttribute('aria-pressed', String(!!sc && k === sc.id)));
+    const bar = $('#scenbar');
+    bar.hidden = !sc;
+    if (sc) bar.textContent = sc.icon + ' 情境：' + sc.name + '　✕ 取消';
+    saved.scen = sc ? sc.id : null; save(STORE, saved);
+    queueDraw(); renderNear();
+  }
+  $('#scenbar').addEventListener('click', () => setScen(null));
   function updateCounts(counts) {
+    lastCounts = counts;
+    const zoomOk = map.getZoom() >= MINZ;
     for (const [id, o] of chipEls) {
       o.b.setAttribute('aria-pressed', String(!S.off.has(id)));
-      const c = counts.get(id) || 0;
-      o.n.textContent = map.getZoom() >= MINZ ? String(c) : '';
+      o.n.textContent = zoomOk ? String(counts.get(id) || 0) : '';
+    }
+    for (const [, o] of subEls) {
+      const on = o.kids.filter(id => !S.off.has(id)).length;
+      o.b.setAttribute('aria-pressed', on === o.kids.length ? 'true' : on ? 'mixed' : 'false');
+      o.n.textContent = zoomOk ? String(o.kids.reduce((t, id) => t + (counts.get(id) || 0), 0)) : '';
     }
   }
-  function filtersChanged() { saved.off = Array.from(S.off); save(STORE, saved); queueDraw(); renderNear(); }
+  function filtersChanged() { saved.offc = Array.from(S.off); delete saved.off; save(STORE, saved); queueDraw(); renderNear(); }
 
   // ---------- 查詢點與附近 ----------
   function nearKeys() {
@@ -516,19 +608,35 @@ dl.kv dt{color:var(--sub)}dl.kv dd{margin:0;word-break:break-word}
     if (outside) head.append(E('div', { className: 'warn' }, '這裡不在 eco-data 的收錄範圍（目前只有桃園市）。'));
     else if (pending) head.append(E('div', { className: 'warn' }, '附近有 ' + pending + ' 格 OSM 還沒抓到，清單可能少很多；沒列出的不代表沒有。'));
     const frag = [], miss = [], hidden = [];
-    for (const c of Object.keys(S.cats)) for (const s of S.order.filter(x => x.cat === c)) {
-      const arr = by.get(s.id);
-      if (S.off.has(s.id)) { if (arr) hidden.push(s.icon + ' ' + s.name + ' ' + arr.length); continue; }
-      if (!arr) { miss.push(s); continue; }
-      arr.sort((a, b) => a[0] - b[0]);
-      frag.push(E('div', { className: 'sub-h' }, E('span', null, s.icon), s.name, E('span', { className: 'n' }, arr.length + ' 個')));
-      arr.slice(0, 3).forEach(([d, r]) => {
-        const src = srcOf(r);
-        frag.push(E('button', { className: 'item', type: 'button', onclick: () => { map.setView([r[0], r[1]], Math.max(map.getZoom(), 18)); openCard(r); } },
-          E('span', { className: 'nm' }, nameOf(r), src ? E('span', { className: 'src' }, SRCTAG[src] || src) : null),
-          E('span', { className: 'k' }, kindOf(r)),
-          E('span', { className: 'd' }, fmtD(d))));
-      });
+    const item = ([d, r]) => {
+      const src = srcOf(r), at = attrsOf(r);
+      return E('button', { className: 'item', type: 'button', onclick: () => { map.setView([r[0], r[1]], Math.max(map.getZoom(), 18)); openCard(r); } },
+        E('span', { className: 'nm' }, nameOf(r), src ? E('span', { className: 'src' }, SRCTAG[src] || src) : null, at.has('~') ? E('span', { className: 'src', style: 'background:#fff3e0;color:#8a5a00' }, '推測') : null),
+        E('span', { className: 'k' }, clsInfo(r).name.replace(/（.*）/, '')),
+        E('span', { className: 'd' }, fmtD(d)));
+    };
+    if (S.scen) {   // 情境：依小類分組
+      frag.push(E('div', { className: 'warn' }, S.scen.icon + ' 情境「' + S.scen.name + '」' + (S.scen.note ? '：' + S.scen.note : '')));
+      const byc = new Map();
+      for (const arr of by.values()) for (const x of arr) if (scenOk(x[1])) { const c = clsOf(x[1]); if (!byc.has(c)) byc.set(c, []); byc.get(c).push(x); }
+      for (const c of S.scen.cls) {
+        const arr = byc.get(c), ci = S.cls.get(c);
+        if (!arr) { miss.push({ icon: ci.icon, name: ci.name }); continue; }
+        arr.sort((a, b) => a[0] - b[0]);
+        frag.push(E('div', { className: 'sub-h' }, E('span', null, ci.icon), ci.name, E('span', { className: 'n' }, arr.length + ' 個')));
+        arr.slice(0, 3).forEach(x => frag.push(item(x)));
+      }
+    } else {
+      for (const c of Object.keys(S.cats)) for (const s of S.order.filter(x => x.cat === c)) {
+        const arr = (by.get(s.id) || []).filter(x => visible(x[1]));
+        const all = by.get(s.id);
+        const kids = S.subCls.get(s.id) || [];
+        if (kids.every(id => S.off.has(id))) { if (all) hidden.push(s.icon + ' ' + s.name + ' ' + all.length); continue; }
+        if (!arr.length) { miss.push(s); continue; }
+        arr.sort((a, b) => a[0] - b[0]);
+        frag.push(E('div', { className: 'sub-h' }, E('span', null, s.icon), s.name, E('span', { className: 'n' }, arr.length + ' 個' + (all.length > arr.length ? '（部分小類關閉）' : ''))));
+        arr.slice(0, 3).forEach(x => frag.push(item(x)));
+      }
     }
     if (!frag.length) frag.push(E('p', { className: 'note' }, '半徑內沒有收錄的點（已開的分類）。'));
     if (miss.length) frag.push(E('div', { className: 'miss' }, '半徑內沒有收錄：', miss.map(s => E('span', null, s.icon + ' ' + s.name)), E('div', { className: 'note' }, '未收錄≠沒有，以現場為準。')));
@@ -621,7 +729,10 @@ dl.kv dt{color:var(--sub)}dl.kv dd{margin:0;word-break:break-word}
     h.set('z', String(map.getZoom()));
     h.set('r', String(S.r));
     if (S.point && !S.pointGeo) h.set('p', S.point[0].toFixed(5) + ',' + S.point[1].toFixed(5));
-    h.set('off', Array.from(S.off).join(',') || '-');
+    const off = [];   // 整個中類關掉的寫 @中類，其餘寫小類
+    for (const [sid, kids] of S.subCls) { if (kids.length && kids.every(id => S.off.has(id))) off.push('@' + sid); else kids.forEach(id => { if (S.off.has(id)) off.push(id); }); }
+    h.set('off', off.join(',') || '-');
+    if (S.scen) h.set('s', S.scen.id);
     return location.href.split('#')[0] + '#' + h.toString().replace(/%2C/g, ',');
   }
   $('#shareBtn').addEventListener('click', async () => {
@@ -638,7 +749,8 @@ dl.kv dt{color:var(--sub)}dl.kv dd{margin:0;word-break:break-word}
     if (isFinite(+h.get('z')) && h.get('z')) o.z = Math.max(8, Math.min(19, Math.round(+h.get('z'))));
     if (RADII.includes(+h.get('r'))) o.r = +h.get('r');
     if (ll(h.get('p'))) o.p = ll(h.get('p'));
-    if (h.has('off')) o.off = h.get('off') === '-' ? [] : h.get('off').split(',').filter(x => /^[a-z_]{1,20}$/.test(x));
+    if (h.has('off')) o.off = h.get('off') === '-' ? [] : h.get('off').split(',').filter(x => /^@?[a-z0-9_]{1,24}$/.test(x));
+    if (/^[a-z0-9_]{1,24}$/.test(h.get('s') || '')) o.s = h.get('s');
     return o;
   }
 
@@ -693,14 +805,18 @@ dl.kv dt{color:var(--sub)}dl.kv dd{margin:0;word-break:break-word}
         E('dt', null, '機能點'), E('dd', null, (sm.pois || 0).toLocaleString() + ' 筆' + (sm.extra ? '（其中餐飲補充 ' + sm.extra.toLocaleString() + ' 筆）' : '')),
         E('dt', null, '最舊／最新'), E('dd', null, day(sm.oldest) + ' ～ ' + day(sm.newest)),
         E('dt', null, '範圍'), E('dd', null, (ix.regions || []).map(r => r.name).join('、'))),
-      old ? E('div', { className: 'warn' }, '有些格子超過 ' + ((ix.max_age_days || 30) + 7) + ' 天沒更新，資料可能過期。') : '');
+      old ? E('div', { className: 'warn' }, '有些格子超過 ' + ((ix.max_age_days || 30) + 7) + ' 天沒更新，資料可能過期。') : '',
+      E('h3', null, '分類與情境怎麼判斷'),
+      E('ul', null,
+        E('li', null, '大類→中類→小類：先看 OSM 標註（amenity、shop、cuisine、品牌），沒有才看店名；看店名判斷的標「推測」。'),
+        E('li', null, '外帶、座位、料理別、24 小時：只有 OSM 有標才算；沒標＝未知，不代表沒有。觀光署、食藥署補充的點只有名稱，一律是推測。'),
+        E('li', null, '選了情境時，地圖只看情境，不看「分類」頁的開關；取消情境就回到原本的開關。'),
+        E('li', null, '「料理」類情境只列有料理別的店（標註或店名看得出來）；看不出料理別的店不會出現。')));
   }
 
   // ---------- 開始 ----------
   async function start() {
     const hash = readHash();
-    if (Array.isArray(saved.off)) S.off = new Set(saved.off);
-    if (hash.off) S.off = new Set(hash.off);
     if (RADII.includes(saved.r)) S.r = saved.r;
     if (hash.r) S.r = hash.r;
     const v = hash.c ? [hash.c[0], hash.c[1], hash.z || 16] : (Array.isArray(saved.view) ? saved.view : [24.9892, 121.3134, 15]);
@@ -717,8 +833,22 @@ dl.kv dt{color:var(--sub)}dl.kv dd{margin:0;word-break:break-word}
     S.cats = S.ix.cats || {};
     S.order = (S.ix.subs || []).map(s => Array.isArray(s) ? { id: s[0], name: s[1], icon: s[2], color: s[3], cat: s[4] } : s);
     if (!S.order.length) S.order = Object.keys(S.cats).map(c => ({ id: c, name: S.cats[c], icon: '📍', color: '#607d8b', cat: c }));  // 舊版 index
-    S.order.forEach(s => S.subs.set(s.id, s));
+    S.order.forEach(s => { S.subs.set(s.id, s); (s.kinds || []).forEach(k => { if (!S.kindSub.has(k)) S.kindSub.set(k, s.id); }); });
+    const tax = S.ix.taxonomy;
+    if (tax && Array.isArray(tax.cls)) {
+      tax.cls.forEach(c => { if (S.subs.has(c.sub)) { S.cls.set(c.id, c); if (!S.subCls.has(c.sub)) S.subCls.set(c.sub, []); S.subCls.get(c.sub).push(c.id); } });
+      (tax.subs || []).forEach(x => { if (x && x.default) S.subDef.set(x.id, x.default); });
+      S.scens = (tax.scenarios || []).filter(sc => Array.isArray(sc.cls)).map(sc => ({ id: sc.id, name: sc.name, icon: sc.icon, group: sc.group, cls: sc.cls, any: sc.any || [], none: sc.none || [], note: sc.note || '' }));
+      Object.assign(ATTRN, tax.attrs || {});
+    }
+    S.order.forEach(s => { if (!S.subCls.has(s.id)) { S.cls.set(s.id, { id: s.id, name: s.name, icon: s.icon, sub: s.id }); S.subCls.set(s.id, [s.id]); } });   // 舊版 index：中類＝小類
+    // 關掉的分類：網址 > 這個瀏覽器 > 預設（公車站、自行車、其他商店、其他）
+    const expand = ids => ids.flatMap(x => x[0] === '@' ? (S.subCls.get(x.slice(1)) || []) : S.cls.has(x) ? [x] : (S.subCls.get(x) || []));
+    S.off = new Set(hash.off ? expand(hash.off) : Array.isArray(saved.offc) ? expand(saved.offc) : Array.isArray(saved.off) ? expand(saved.off) : expand(DEF_OFF.map(x => '@' + x)));
     buildCats();
+    buildScens();
+    const sid = hash.s || (hash.c ? null : saved.scen);
+    if (sid && S.scens.some(x => x.id === sid)) setScen(sid);
     renderAbout();
     const p = hash.p || (hash.c ? null : saved.point);
     if (p) setPoint(p, hash.p ? '分享的查詢點' : '上次的查詢點', false, true); else renderNear();
