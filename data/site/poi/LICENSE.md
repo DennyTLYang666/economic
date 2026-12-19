@@ -6,7 +6,7 @@
 - 本資料夾是 OpenStreetMap 的**衍生資料庫**，依 **Open Database License（ODbL）1.0** 提供：https://opendatacommons.org/licenses/odbl/1-0/
   - 你可以自由使用、分享、改作；公開使用時須標示「© OpenStreetMap contributors」。
   - 若公開散布改作後的資料庫，須同樣以 ODbL 提供。
-- 每筆格式：`[緯度, 經度, 名稱, 大類, 類型, 細分類]`；大類 food 餐飲、daily 日常、transit 交通、health 醫療、culture 文化、other 其他；細分類（超商、停車場、診所牙醫…）的名稱、圖示、顏色在 `index.json` 的 `subs`；類型是 OSM 的標籤值（例如 convenience、bus_stop）。停車場、加油、廁所、ATM 等沒有名稱也收，名稱留空。
+- 每筆格式：`[緯度, 經度, 名稱, 大類, 類型, 中類, 來源, 小類, 屬性]`（來源空字串＝OSM；小類、情境定義在 `index.json` 的 `taxonomy`；屬性有「~」＝分類依名稱推測，外帶、座位等沒標＝未知）；大類 food 餐飲、daily 日常、transit 交通、health 醫療、culture 文化、other 其他；細分類（超商、停車場、診所牙醫…）的名稱、圖示、顏色在 `index.json` 的 `subs`；類型是 OSM 的標籤值（例如 convenience、bus_stop）。停車場、加油、廁所、ATM 等沒有名稱也收，名稱留空。
 - **餐飲補充**（第 7 欄有值的列）：OSM 沒收錄的在地餐飲，來自政府開放資料，依「政府資料開放授權條款－第 1 版」（https://data.gov.tw/license）使用，已和 OSM 去重（同名或名稱相近、距離近＝同一家，只顯示 OSM 那筆）：
   - `tour`：交通部觀光署 觀光資訊資料庫（餐飲）。
   - `fda`：衛生福利部食品藥物管理署 食品業者登錄資料集（餐飲場所）；地址以桃園市門牌位置坐標轉座標，只收比對到門牌的。**名稱是登記名稱，可能和招牌不同**。
