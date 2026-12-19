@@ -3,7 +3,7 @@
 
 最後一天的收盤與漲跌幅照一份「暴跌日」情境設定，方便檢查氣氛標籤、今日重點等邏輯。
 環境變數：
-  MOCK_LAST_DATE   最後一個交易日（預設 2026-11-05）
+  MOCK_LAST_DATE   最後一個交易日（預設：台北時間昨天往前的最近平日；寫死日期過一陣子就會讓「資料過期」「下次公布」類測試失敗）
   MOCK_FAIL        逗號分隔的 Yahoo 代號，這些回 404（例如 "MU,^SOX"）
   MOCK_YAHOO_DOWN  設為 1 則 Yahoo 全部回 500
   MOCK_JUMP        例如 "^TWII=2.0"：把該代號最後一天價格乘上倍數（測資料異常防呆）
@@ -20,6 +20,17 @@ import threading
 import urllib.parse
 from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+def mock_last_date():
+    """假資料的最後一個交易日：有設 MOCK_LAST_DATE 就用它，否則用台北時間昨天往前的最近平日（測試不會因日期過期而失敗）"""
+    v = os.environ.get("MOCK_LAST_DATE")
+    if v:
+        return date.fromisoformat(v)
+    d = datetime.now(timezone(timedelta(hours=8))).date() - timedelta(days=1)
+    while d.weekday() >= 5:
+        d -= timedelta(days=1)
+    return d
 
 LAST = {  # 代號: (最後一天收盤, 最後一天漲跌 %)
     "^DJI": (51523.06, -3.44), "^GSPC": (7353.73, -4.36), "^IXIC": (24315.00, -5.52), "^SOX": (9011.14, -12.25),
@@ -114,7 +125,7 @@ def taifex_rows(last_date):
 
 
 def fred_csv(sid, start):
-    last = date.fromisoformat(os.environ.get("MOCK_LAST_DATE", "2026-11-05"))
+    last = mock_last_date()
     rows = ["observation_date,%s" % sid]
     if sid == "DFF":  # 有效聯邦基金利率：固定 3.88
         days = bdays_back(last - timedelta(days=1), 30)
@@ -183,7 +194,7 @@ def poly_events():
 
 
 def calendar_json():
-    base = date.fromisoformat(os.environ.get("MOCK_LAST_DATE", "2026-11-05")) + timedelta(days=1)
+    base = mock_last_date() + timedelta(days=1)
     ev = [("Non-Farm Employment Change", "USD", "High", 0, "13:30", "65K", "29K"),
           ("Unemployment Rate", "USD", "High", 0, "13:30", "4.2%", "4.2%"),
           ("CPI y/y", "USD", "High", 4, "13:30", "3.7%", "3.4%"),
@@ -253,7 +264,7 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
         q = urllib.parse.parse_qs(u.query)
-        last_date = date.fromisoformat(os.environ.get("MOCK_LAST_DATE", "2026-11-05"))
+        last_date = mock_last_date()
         if u.path.startswith("/yahoo/"):
             sym = urllib.parse.unquote(u.path[len("/yahoo/"):])
             if os.environ.get("MOCK_YAHOO_DOWN") == "1":

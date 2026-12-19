@@ -167,7 +167,7 @@ class TestEndToEnd(Base):
         c = json.loads(cfgp.read_text(encoding="utf-8"))
         c["enabled"] = True
         import os
-        last = date.fromisoformat(os.environ.get("MOCK_LAST_DATE", "2026-11-05"))
+        last = mock_server.mock_last_date()
         nxt = last + __import__("datetime").timedelta(days=1)
         while nxt.weekday() >= 5:
             nxt += __import__("datetime").timedelta(days=1)
