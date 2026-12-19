@@ -105,7 +105,7 @@ jobs:
       - name: 組出要佈署的網站
         run: |
           mkdir -p _site/data
-          cp index.html _site/
+          cp index.html map.html _site/
           touch _site/.nojekyll
           cp -r data/site _site/data/site
 

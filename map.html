@@ -1,0 +1,731 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>在地機能地圖｜eco-data</title>
+<meta name="description" content="桃園在地機能地圖：超商、餐飲、交通、醫療、學校等公開地圖資料（OpenStreetMap＋政府開放資料），不含任何客戶資料。">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<!--
+  在地機能地圖（獨立版，2026-12-19）
+  - 資料：同一個資料夾的 data/site/poi/（index.js、t_<ix>_<iy>.js，JSONP），file:// 與 GitHub Pages 都能開。
+  - 只有公開地圖資料（OpenStreetMap、交通部觀光署、衛福部食藥署），沒有客戶資料；不需要登入。
+  - 地址搜尋才會連外（OpenStreetMap Nominatim，失敗改 Photon），搜尋字會送到該服務。
+  - 現場筆記只存在這個瀏覽器（localStorage 的 field_notes，和 field-map 同格式），不會上傳、不會放進分享連結。
+  - 畫面元素一律用 DOM 節點建立，不把資料寫進 innerHTML。
+-->
+<style>
+:root{--ink:#1d2a2e;--sub:#5b6b70;--line:#dfe6e8;--bg:#f6f8f8;--card:#fff;--acc:#126d70;--acc2:#e6f2f2;--warn:#8a5a00;--warnbg:#fff6e0}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI","Noto Sans TC","Microsoft JhengHei",sans-serif}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+.top{position:sticky;top:0;z-index:1200;background:var(--card);border-bottom:1px solid var(--line);padding:8px 12px}
+.top h1{margin:0 0 6px;font-size:17px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.top h1 small{font-weight:400;color:var(--sub);font-size:12px}
+.search{display:flex;gap:6px}
+.search input{flex:1;min-width:0;min-height:44px;padding:0 12px;border:1px solid #c7d3d6;border-radius:10px;background:#fff}
+.btn{min-height:44px;min-width:44px;padding:0 12px;border:1px solid #c7d3d6;border-radius:10px;background:#fff;white-space:nowrap}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+.btn.sm{min-height:44px;font-size:13px;padding:0 10px}
+.leaflet-bar a{width:44px!important;height:44px!important;line-height:44px!important;font-size:20px!important}
+.sres{position:absolute;left:12px;right:12px;top:100%;margin-top:4px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.15);max-height:60vh;overflow:auto;z-index:1300}
+.sres .h{padding:6px 12px;font-size:12px;color:var(--sub);background:var(--bg)}
+.sres button{display:block;width:100%;text-align:left;border:0;border-top:1px solid var(--line);background:#fff;padding:10px 12px;min-height:44px}
+.sres button small{display:block;color:var(--sub)}
+.wrap{display:block}
+.mapbox{position:relative;height:58vh;min-height:300px}
+#map{position:absolute;inset:0;background:#e9eef0}
+.over{position:absolute;left:50%;transform:translateX(-50%);z-index:800;background:rgba(29,42,46,.86);color:#fff;border-radius:999px;padding:6px 14px;font-size:13px;white-space:nowrap;pointer-events:none;max-width:92%;overflow:hidden;text-overflow:ellipsis}
+#zoomhint{top:10px}#busy{bottom:26px}#cap{top:44px;white-space:normal;text-align:center;font-size:12px;width:max-content}
+.mapbtns{position:absolute;right:10px;top:10px;z-index:800;display:flex;flex-direction:column;gap:8px}
+.mapbtns .btn{box-shadow:0 1px 4px rgba(0,0,0,.2)}
+.panel{background:var(--card)}
+.tabs{display:flex;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--card);z-index:5}
+.tabs button{flex:1;min-height:46px;border:0;background:none;border-bottom:3px solid transparent;color:var(--sub)}
+.tabs button[aria-selected=true]{color:var(--acc);border-bottom-color:var(--acc);font-weight:600}
+.pane{padding:12px}
+.note{font-size:12.5px;color:var(--sub)}
+.warn{background:var(--warnbg);color:var(--warn);border-radius:8px;padding:8px 10px;font-size:13px;margin:8px 0}
+.err{background:#fdecea;color:#8c1d18;border-radius:8px;padding:10px;margin:10px}
+.seg{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
+.seg button{min-height:44px;padding:0 12px;border:1px solid #c7d3d6;border-radius:999px;background:#fff}
+.seg button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+.grp{margin:12px 0 4px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.grp b{font-size:14px;margin-right:auto}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{display:inline-flex;align-items:center;gap:5px;min-height:44px;padding:0 10px 0 6px;border:1px solid #c7d3d6;border-radius:999px;background:#fff;max-width:100%}
+.chip .ic{width:28px;height:28px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:15px;flex:none}
+.chip .n{font-size:12px;color:var(--sub)}
+.chip[aria-pressed=false]{opacity:.45;background:#f1f3f4}
+.chip[aria-pressed=false] .ic{filter:grayscale(1)}
+.sub-h{display:flex;align-items:center;gap:6px;margin:12px 0 2px;font-weight:600;font-size:14px}
+.sub-h .n{font-weight:400;color:var(--sub);font-size:12px}
+.item{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:none;min-height:44px;padding:6px 2px}
+.item .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .k{font-size:12px;color:var(--sub);white-space:nowrap}
+.item .d{font-size:12.5px;color:var(--acc);white-space:nowrap;min-width:52px;text-align:right}
+.src{display:inline-block;font-size:10.5px;border-radius:4px;padding:0 4px;margin-left:4px;vertical-align:1px;background:#eef3e6;color:#46612a}
+.miss{font-size:13px;color:var(--sub);margin-top:12px}
+.miss span{display:inline-block;margin:2px 6px 2px 0}
+.pcard{min-width:200px;max-width:260px}
+.pcard .t{display:flex;gap:8px;align-items:flex-start}
+.pcard .ic{width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:17px;flex:none}
+.pcard b{font-size:15px;display:block;word-break:break-word}
+.pcard .m{color:var(--sub);font-size:12.5px}
+.pcard .s{font-size:11.5px;color:var(--sub);margin-top:6px;border-top:1px solid var(--line);padding-top:6px}
+.pcard .a{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.pm{display:flex;align-items:center;justify-content:center}
+.pm span{width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:15px;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.35)}
+.pml{background:rgba(255,255,255,.92);border-radius:4px;padding:0 4px;font-size:11.5px;white-space:nowrap;color:#1d2a2e;box-shadow:0 0 2px rgba(0,0,0,.3);pointer-events:none}
+.qpin{font-size:26px;line-height:1;filter:drop-shadow(0 1px 2px rgba(0,0,0,.5))}
+.notes textarea{width:100%;min-height:72px;border:1px solid #c7d3d6;border-radius:10px;padding:8px}
+.nrow{border-bottom:1px solid var(--line);padding:8px 0}
+.nrow .tx{white-space:pre-wrap;word-break:break-word}
+.nrow .a{display:flex;gap:6px;margin-top:4px;flex-wrap:wrap}
+dl.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:8px 0;font-size:13.5px}
+dl.kv dt{color:var(--sub)}dl.kv dd{margin:0;word-break:break-word}
+.about h3{font-size:14.5px;margin:14px 0 4px}
+.about p,.about li{font-size:13.5px}
+.about a{color:var(--acc)}
+.foot{padding:10px 12px 18px;font-size:12px;color:var(--sub);border-top:1px solid var(--line);background:var(--card)}
+.leaflet-container{font:inherit}
+.leaflet-popup-content{margin:10px 12px}
+.leaflet-control-attribution{font-size:10.5px;max-width:100vw;white-space:normal}
+@media (min-width:900px){
+  body{height:100vh;display:flex;flex-direction:column}
+  .wrap{flex:1;display:grid;grid-template-columns:1fr 400px;min-height:0}
+  .mapbox{height:auto}
+  .panel{border-left:1px solid var(--line);overflow:auto;min-height:0}
+  .foot{display:none}
+  .top{display:flex;align-items:center;gap:16px}
+  .top h1{margin:0;flex:none}
+  .search{flex:1;max-width:720px;position:relative}
+  .sres{left:0;right:0}
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>🗺️ 在地機能地圖 <small>桃園｜公開地圖資料</small></h1>
+  <form id="sf" class="search" role="search" autocomplete="off">
+    <input id="q" type="search" placeholder="地址、地名、店名或座標（例：中壢車站）" aria-label="搜尋地址或地點" enterkeyhint="search">
+    <button class="btn pri" type="submit">搜尋</button>
+    <div id="sres" class="sres" hidden></div>
+  </form>
+</header>
+<main class="wrap">
+  <section class="mapbox">
+    <div id="map" aria-label="地圖"></div>
+    <div class="mapbtns">
+      <button class="btn" id="locbtn" type="button" title="定位到我的位置" aria-label="定位到我的位置">📍</button>
+      <button class="btn" id="hereBtn" type="button" title="以畫面中心查詢附近" aria-label="以畫面中心查詢附近">⊕</button>
+      <button class="btn" id="shareBtn" type="button" title="複製分享連結" aria-label="複製分享連結">🔗</button>
+    </div>
+    <div id="zoomhint" class="over" hidden>放大地圖才會顯示機能點</div>
+    <div id="busy" class="over" hidden>載入中…</div>
+    <div id="cap" class="over" hidden></div>
+  </section>
+  <aside class="panel">
+    <div class="tabs" role="tablist">
+      <button role="tab" data-tab="near" aria-selected="true">附近</button>
+      <button role="tab" data-tab="cat" aria-selected="false">分類</button>
+      <button role="tab" data-tab="note" aria-selected="false">筆記</button>
+      <button role="tab" data-tab="about" aria-selected="false">說明</button>
+    </div>
+    <div id="msg"></div>
+    <div class="pane" data-pane="near">
+      <div class="seg" id="radius" aria-label="查詢半徑"></div>
+      <div id="nearhead" class="note"></div>
+      <div id="nearlist"></div>
+    </div>
+    <div class="pane" data-pane="cat" hidden>
+      <div class="note">點分類開關地圖上的點；數字是目前畫面裡的筆數。設定會記在這個瀏覽器，也會放進分享連結。</div>
+      <div id="cats"></div>
+    </div>
+    <div class="pane notes" data-pane="note" hidden>
+      <div class="note">現場觀察（店家口碑、尖峰車流、停車、淹水或噪音…）。<b>只存在這個瀏覽器</b>，不會上傳、不會放進分享連結；主觀觀察和公開地圖資料分開。</div>
+      <p><textarea id="noteText" maxlength="500" placeholder="新增一筆現場觀察…" aria-label="筆記內容"></textarea></p>
+      <div class="seg"><button class="btn pri" id="noteSave" type="button">記在查詢點</button><label class="note"><input type="checkbox" id="noteShow" checked> 在地圖上顯示筆記</label></div>
+      <div id="noteList"></div>
+    </div>
+    <div class="pane about" data-pane="about" hidden>
+      <div id="aboutData"></div>
+      <h3>注意</h3>
+      <ul>
+        <li><b>未收錄 ≠ 沒有</b>：OpenStreetMap 在台灣的小店收錄不完整，清單沒有的不代表附近沒有。</li>
+        <li><b>以現場為準</b>：店家可能已歇業、搬遷或改名；距離是直線距離。</li>
+        <li>灰色斜線的格子是 OSM 還沒抓到的區域（資料每天補一些）。</li>
+        <li>食藥署的名稱是<b>登記名稱</b>，可能和招牌不同。</li>
+        <li>地址搜尋會把搜尋字送到 OpenStreetMap Nominatim（失敗改用 Photon），請不要輸入客戶姓名等個資；座標搜尋不連外。</li>
+      </ul>
+      <h3>資料來源與授權</h3>
+      <ul>
+        <li>機能點：© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>，依 <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a> 提供（eco-data 經 Overpass API 整理）。</li>
+        <li>餐飲補充：交通部觀光署 觀光資訊資料庫（餐飲）、衛生福利部食品藥物管理署 食品業者登錄（餐飲場所，地址以桃園市門牌位置坐標轉座標），依<a href="https://data.gov.tw/license" target="_blank" rel="noopener">政府資料開放授權條款－第 1 版</a>使用；已和 OSM 去重。</li>
+        <li>底圖：內政部國土測繪中心（臺灣通用電子地圖、正射影像）；另可切換 CARTO（© OpenStreetMap contributors © CARTO）。</li>
+        <li>這個頁面不含任何客戶資料，也不需要登入。</li>
+      </ul>
+    </div>
+  </aside>
+</main>
+<div class="foot" id="foot">© OpenStreetMap contributors（ODbL）｜餐飲補充：交通部觀光署、衛福部食藥署（政府資料開放授權）｜未收錄≠沒有，以現場為準</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>
+'use strict';
+(function () {
+  const BASE = 'data/site/poi/';
+  const MINZ = 13;            // 小於這個縮放不畫點（資料太多、也看不清楚）
+  const ICONZ = 17;           // 這個縮放以上用圖示
+  const LABELZ = 18;          // 這個縮放以上加名稱
+  const MAX_DOTS = 9000, MAX_ICONS = 500, MAX_TILES = 64;
+  const RADII = [300, 500, 1000];
+  const DEF_OFF = ['bus', 'bike', 'shop', 'other'];
+  const STORE = 'ecomap-v1';
+  const NOTES = 'field_notes';   // 和 field-map 同一個 key、同格式 {text, at, lat, lon, label}
+  const KL = { restaurant: '餐廳', cafe: '咖啡', fast_food: '速食', food_court: '美食街', bar: '酒吧', pub: '酒館', bbq: '烤肉', convenience: '便利商店', supermarket: '超市', marketplace: '市場', greengrocer: '蔬果行', butcher: '肉舖', seafood: '海鮮', mall: '購物中心', department_store: '百貨', wholesale: '量販', bus_stop: '公車站', bus_station: '轉運站', bicycle_rental: '公共自行車', parking: '停車場', parking_entrance: '停車場入口', motorcycle_parking: '機車停車', fuel: '加油站', charging_station: '充電站', station: '車站', halt: '招呼站', subway_entrance: '捷運出口', clinic: '診所', doctors: '診所', doctor: '診所', dentist: '牙醫', physiotherapist: '物理治療', pharmacy: '藥局', chemist: '藥妝', hospital: '醫院', social_facility: '社福機構', nursing_home: '護理之家', childcare: '托嬰', place_of_worship: '宮廟／教會', wayside_shrine: '土地公廟', park: '公園', garden: '花園', playground: '遊戲場', fitness_centre: '健身房', sports_centre: '運動中心', stadium: '體育場', swimming_pool: '游泳池', attraction: '景點', museum: '博物館', library: '圖書館', viewpoint: '觀景點', gallery: '藝廊', artwork: '藝術品', arts_centre: '藝文中心', theatre: '劇場', cinema: '電影院', monument: '紀念碑', memorial: '紀念物', camp_site: '露營區', picnic_site: '野餐區', bank: '銀行', atm: 'ATM', post_office: '郵局', school: '學校', kindergarten: '幼兒園', university: '大學', college: '專科', prep_school: '補習班', language_school: '語言補習', music_school: '音樂教室', driving_school: '駕訓班', dancing_school: '舞蹈教室', townhall: '區公所／市府', government: '公家機關', courthouse: '法院', police: '派出所', fire_station: '消防隊', community_centre: '活動中心', toilets: '廁所', hotel: '旅館', hostel: '青旅', guest_house: '民宿', motel: '汽車旅館', parcel_locker: '取貨櫃', courier: '物流', hairdresser: '美髮', beauty: '美容', massage: '按摩', bakery: '麵包店', pastry: '糕餅', beverages: '飲料', bubble_tea: '手搖飲', ice_cream: '冰品', laundry: '洗衣', car_repair: '汽車維修', car: '汽車行', motorcycle: '機車行', car_wash: '洗車', car_rental: '租車', clothes: '服飾', shoes: '鞋店', electronics: '電器', mobile_phone: '手機', telecommunication: '電信', optician: '眼鏡', deli: '熟食', hardware: '五金', furniture: '家具', books: '書店', stationery: '文具', pet: '寵物', veterinary: '動物醫院', lottery: '彩券', funeral_directors: '禮儀社', funeral_hall: '殯儀館', jewelry: '銀樓', variety_store: '雜貨', sports: '運動用品', bicycle: '自行車行', toys: '玩具', florist: '花店', gift: '禮品', herbalist: '中藥行' };
+  const SRCN = {
+    '': 'OpenStreetMap 資料，未經查證，以現場為準',
+    tour: '交通部觀光署 觀光資訊資料庫（餐飲）',
+    fda: '食藥署食品業者登錄：名稱是登記名稱，可能和招牌不同',
+    manual: '手動補充'
+  };
+  const SRCTAG = { tour: '觀光署', fda: '食藥署', manual: '手動' };
+
+  // ---------- 小工具 ----------
+  const $ = s => document.querySelector(s);
+  const $$ = s => Array.from(document.querySelectorAll(s));
+  function E(tag, props, ...kids) {
+    const e = document.createElement(tag);
+    if (props) for (const [k, v] of Object.entries(props)) {
+      if (v == null || v === false) continue;
+      if (k === 'style') e.style.cssText = v;
+      else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+      else if (k in e && k !== 'list') e[k] = v;
+      else e.setAttribute(k, v);
+    }
+    for (const c of kids.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : String(c));
+    return e;
+  }
+  const fmtD = m => m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(m < 10000 ? 1 : 0) + ' km';
+  const day = s => String(s || '').slice(0, 10);
+  function dist(a, b) {                     // 公尺（haversine）
+    const r = Math.PI / 180, d1 = (b[0] - a[0]) * r, d2 = (b[1] - a[1]) * r;
+    const x = Math.sin(d1 / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(d2 / 2) ** 2;
+    return 12742000 * Math.asin(Math.sqrt(x));
+  }
+  function load(k, d) { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch (e) { return d; } }
+  function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* 無痕模式等：不記 */ } }
+  function msg(text, cls) {
+    const m = $('#msg'); m.replaceChildren();
+    if (text) m.append(E('div', { className: cls || 'warn' }, text));
+  }
+
+  // ---------- 讀 eco-data（JSONP：file:// 與 Pages 都能用） ----------
+  const PEND = new Map();
+  window.ECO_JSONP = function (k, o) {
+    const name = String(k).split('/').pop();
+    const p = PEND.get(name);
+    if (p) { PEND.delete(name); p.res(o); }
+  };
+  function jsonp(name, ver) {
+    const had = PEND.get(name);
+    if (had) return had.promise;
+    let res, rej;
+    const promise = new Promise((a, b) => { res = a; rej = b; });
+    PEND.set(name, { res, rej, promise });
+    const s = document.createElement('script');
+    s.src = BASE + name.replace(/\.json$/, '.js') + (ver ? '?v=' + encodeURIComponent(ver) : '');
+    s.async = true;
+    s.onload = () => { s.remove(); setTimeout(() => { const p = PEND.get(name); if (p && p.promise === promise) { PEND.delete(name); rej(new Error('格式不對：' + name)); } }, 0); };
+    s.onerror = () => { s.remove(); const p = PEND.get(name); if (p && p.promise === promise) PEND.delete(name); rej(new Error('載入失敗：' + name)); };
+    document.head.append(s);
+    return promise;
+  }
+
+  // ---------- 狀態 ----------
+  const S = {
+    ix: null, grid: null, subs: new Map(), order: [], cats: {},
+    tiles: new Map(),         // key → rows（已載入）
+    loading: new Map(),       // key → promise
+    off: new Set(DEF_OFF),
+    r: 500, point: null, pointGeo: false, pointLabel: '',
+    notes: load(NOTES, []), showNotes: true
+  };
+  if (!Array.isArray(S.notes)) S.notes = [];
+
+  const keyOf = (ix, iy) => ix + '_' + iy;
+  function tileIdx(lat, lon) { const g = S.grid; return [Math.floor((lon - g.origin_lon) / g.tile), Math.floor((lat - g.origin_lat) / g.tile)]; }
+  function tileBounds(ix, iy) { const g = S.grid; const la = g.origin_lat + iy * g.tile, lo = g.origin_lon + ix * g.tile; return [[la, lo], [la + g.tile, lo + g.tile]]; }
+  function keysIn(s, w, n, e, pad) {
+    const [x0, y0] = tileIdx(s, w), [x1, y1] = tileIdx(n, e), out = [];
+    for (let y = y0 - pad; y <= y1 + pad; y++) for (let x = x0 - pad; x <= x1 + pad; x++) out.push(keyOf(x, y));
+    return out;
+  }
+  function inRegion(k) {
+    const [x, y] = k.split('_').map(Number), b = tileBounds(x, y), c = [(b[0][0] + b[1][0]) / 2, (b[0][1] + b[1][1]) / 2];
+    return (S.ix.regions || []).some(r => r.bbox && c[0] >= r.bbox[0] && c[0] <= r.bbox[2] && c[1] >= r.bbox[1] && c[1] <= r.bbox[3]);
+  }
+  const tinfo = k => (S.ix && S.ix.tiles && S.ix.tiles[k]) || null;
+
+  function ensureTile(k) {
+    if (S.tiles.has(k)) return Promise.resolve(S.tiles.get(k));
+    if (S.loading.has(k)) return S.loading.get(k);
+    const t = tinfo(k);
+    if (!t || !t.n) { S.tiles.set(k, []); return Promise.resolve([]); }
+    const p = jsonp('t_' + k + '.json', (t.at || '') + '|' + (t.x || 0)).then(rows => {
+      rows = Array.isArray(rows) ? rows.filter(r => Array.isArray(r) && typeof r[0] === 'number' && typeof r[1] === 'number') : [];
+      S.tiles.set(k, rows); S.loading.delete(k); return rows;
+    }, e => { S.loading.delete(k); throw e; });
+    S.loading.set(k, p);
+    return p;
+  }
+  function trimCache(keep) {
+    if (S.tiles.size <= MAX_TILES) return;
+    for (const k of S.tiles.keys()) { if (S.tiles.size <= MAX_TILES) break; if (!keep.has(k)) S.tiles.delete(k); }
+  }
+  let busyN = 0;
+  function busy(d) { busyN = Math.max(0, busyN + d); $('#busy').hidden = busyN === 0; }
+  async function loadKeys(keys) {
+    const todo = keys.filter(k => !S.tiles.has(k) && tinfo(k) && tinfo(k).n);
+    if (!todo.length) return [];
+    busy(1);
+    const errs = [];
+    let i = 0;
+    async function worker() { while (i < todo.length) { const k = todo[i++]; try { await ensureTile(k); } catch (e) { errs.push(e.message); } } }
+    try { await Promise.all([worker(), worker(), worker(), worker()]); } finally { busy(-1); }
+    if (errs.length) msg('有 ' + errs.length + ' 格機能資料讀不到（' + errs[0] + '），其他照常顯示。');
+    return errs;
+  }
+
+  // ---------- 地圖 ----------
+  const map = L.map('map', { zoomControl: true, preferCanvas: true, minZoom: 8, maxZoom: 19, worldCopyJump: false });
+  const ATT_POI = '機能 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>（ODbL）；餐飲補充：交通部觀光署、衛福部食藥署（政府資料開放授權）';
+  const bases = {
+    '電子地圖（國土測繪中心）': L.tileLayer('https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}', { maxNativeZoom: 18, maxZoom: 19, attribution: '© 內政部國土測繪中心' }),
+    '正射影像（國土測繪中心）': L.tileLayer('https://wmts.nlsc.gov.tw/wmts/PHOTO2/default/GoogleMapsCompatible/{z}/{y}/{x}', { maxNativeZoom: 19, maxZoom: 19, attribution: '© 內政部國土測繪中心' }),
+    'CARTO 淺色': L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { subdomains: 'abcd', maxZoom: 19, attribution: '© OpenStreetMap contributors © CARTO' })
+  };
+  const saved = load(STORE, {}) || {};
+  const baseName = bases[saved.base] ? saved.base : '電子地圖（國土測繪中心）';
+  bases[baseName].addTo(map);
+  // 底圖讀不到（例如國土測繪中心維護）：自動換 CARTO
+  let baseErr = 0;
+  Object.entries(bases).forEach(([n, l]) => l.on('tileerror', () => { if (map.hasLayer(l) && n !== 'CARTO 淺色' && ++baseErr === 12) { map.removeLayer(l); bases['CARTO 淺色'].addTo(map); msg('國土測繪中心底圖讀不到，已改用 CARTO 底圖。'); } }));
+  map.on('baselayerchange', e => { baseErr = 0; saved.base = e.name; save(STORE, saved); });
+  L.control.layers(bases, null, { position: 'bottomleft' }).addTo(map);
+  L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
+  map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>').addAttribution(ATT_POI);
+
+  const canvas = L.canvas({ padding: 0.3, tolerance: 8 });
+  const dotLayer = L.layerGroup().addTo(map);
+  const iconLayer = L.layerGroup().addTo(map);
+  const pendLayer = L.layerGroup().addTo(map);
+  const qLayer = L.layerGroup().addTo(map);
+  const noteLayer = L.layerGroup().addTo(map);
+
+  // ---------- 名稱、分類 ----------
+  const subOf = r => S.subs.get(r[5]) || S.subs.get(r[3]) || S.subs.get('other') || { id: 'other', name: '其他', icon: '📍', color: '#78909c', cat: 'other' };
+  const nameOf = r => r[2] || '（沒有名稱的' + subOf(r).name + '）';
+  const kindOf = r => KL[r[4]] || '';
+  const srcOf = r => (r.length > 6 && r[6]) || '';
+
+  function card(r) {
+    const s = subOf(r), k = tinfo(keyOf(...tileIdx(r[0], r[1]))) || {};
+    const meta = [s.name, kindOf(r)].filter((x, i, a) => x && a.indexOf(x) === i).join('・');
+    const kids = [
+      E('div', { className: 't' },
+        E('span', { className: 'ic', style: 'background:' + s.color + '22' }, s.icon),
+        E('div', null, E('b', null, nameOf(r)), E('div', { className: 'm' }, meta)))
+    ];
+    if (S.point) kids.push(E('div', { className: 'm', style: 'margin-top:4px' }, '離查詢點 ' + fmtD(dist(S.point, [r[0], r[1]])) + '（直線）'));
+    const src = srcOf(r);
+    kids.push(E('div', { className: 's' }, SRCN[src] || SRCN[''],
+      !src && k.at ? E('div', null, 'OSM 抓取：' + day(k.at)) : null));
+    kids.push(E('div', { className: 'a' },
+      E('button', { className: 'btn sm', type: 'button', onclick: () => { map.closePopup(); setPoint([r[0], r[1]], nameOf(r), false); } }, '以這裡查附近'),
+      E('a', { className: 'btn sm', style: 'display:inline-flex;align-items:center;text-decoration:none', href: 'https://www.google.com/maps/search/?api=1&query=' + r[0] + ',' + r[1], target: '_blank', rel: 'noopener' }, '外部導航')));
+    return E('div', { className: 'pcard' }, kids);
+  }
+  function openCard(r) { L.popup({ maxWidth: 280, autoPanPadding: [20, 20] }).setLatLng([r[0], r[1]]).setContent(card(r)).openOn(map); }
+
+  // ---------- 畫點 ----------
+  let drawQueued = false;
+  function queueDraw() { if (drawQueued) return; drawQueued = true; setTimeout(() => { drawQueued = false; draw(); }, 16); }   // 不用 requestAnimationFrame：背景分頁不會觸發
+  function viewKeys(pad) { const b = map.getBounds(); return keysIn(b.getSouth(), b.getWest(), b.getNorth(), b.getEast(), pad); }
+  function draw() {
+    dotLayer.clearLayers(); iconLayer.clearLayers(); pendLayer.clearLayers();
+    const cap = $('#cap'); cap.hidden = true;
+    if (!S.ix) return;
+    const z = map.getZoom(), b = map.getBounds().pad(0.08);
+    $('#zoomhint').hidden = z >= MINZ;
+    // 還沒抓 OSM 的格子（只在中等縮放畫，免得太亂）
+    if (z >= 11 && z <= 16) for (const k of viewKeys(0)) {
+      const t = tinfo(k);
+      if ((!t || !t.at) && inRegion(k)) {
+        const [x, y] = k.split('_').map(Number);
+        pendLayer.addLayer(L.rectangle(tileBounds(x, y), { renderer: canvas, color: '#90a4ae', weight: 1, dashArray: '4 4', fillColor: '#90a4ae', fillOpacity: 0.12, interactive: false }));
+      }
+    }
+    const counts = new Map();
+    if (z < MINZ) { updateCounts(counts); return; }
+    const rows = [];
+    for (const k of viewKeys(0)) {
+      const tr = S.tiles.get(k);
+      if (!tr) continue;
+      for (const r of tr) {
+        if (!b.contains([r[0], r[1]])) continue;
+        const sid = subOf(r).id;
+        counts.set(sid, (counts.get(sid) || 0) + 1);
+        if (!S.off.has(sid)) rows.push(r);
+      }
+    }
+    updateCounts(counts);
+    if (z >= ICONZ) {
+      const c = map.getCenter();
+      rows.sort((a, b2) => dist([c.lat, c.lng], [a[0], a[1]]) - dist([c.lat, c.lng], [b2[0], b2[1]]));
+      const taken = [];
+      rows.slice(0, MAX_ICONS).forEach(r => {
+        const s = subOf(r);
+        const span = E('span', { style: 'background:' + s.color }, s.icon);
+        const m = L.marker([r[0], r[1]], { icon: L.divIcon({ className: 'pm', html: span, iconSize: [44, 44], iconAnchor: [22, 22] }), title: nameOf(r), keyboard: false });
+        m.on('click', () => openCard(r));
+        iconLayer.addLayer(m);
+        if (z >= LABELZ && r[2]) {                 // 名稱：互相擋到的就不畫
+          const p = map.latLngToContainerPoint([r[0], r[1]]), w = Math.min(160, r[2].length * 12 + 8);
+          const box = [p.x - w / 2, p.y + 14, p.x + w / 2, p.y + 32];
+          if (!taken.some(o => box[0] < o[2] && box[2] > o[0] && box[1] < o[3] && box[3] > o[1])) {
+            taken.push(box);
+            iconLayer.addLayer(L.marker([r[0], r[1]], { icon: L.divIcon({ className: '', html: E('div', { className: 'pml' }, r[2].slice(0, 14)), iconSize: [w, 18], iconAnchor: [w / 2, -14] }), interactive: false, keyboard: false }));
+          }
+        }
+      });
+      if (rows.length > MAX_ICONS) { cap.textContent = '只畫離中心最近的 ' + MAX_ICONS + ' 個（共 ' + rows.length + '）'; cap.hidden = false; }
+    } else {
+      const rad = { 13: 3, 14: 4, 15: 5, 16: 6 }[z] || 4;
+      rows.slice(0, MAX_DOTS).forEach(r => {
+        const s = subOf(r);
+        const m = L.circleMarker([r[0], r[1]], { renderer: canvas, radius: rad, color: '#fff', weight: 1, fillColor: s.color, fillOpacity: 0.92 });
+        m.on('click', () => openCard(r));
+        dotLayer.addLayer(m);
+      });
+      if (rows.length > MAX_DOTS) { cap.textContent = '點太多，只畫 ' + MAX_DOTS + ' 個（共 ' + rows.length + '），放大看完整'; cap.hidden = false; }
+    }
+  }
+
+  async function onMove() {
+    if (!S.ix) return;
+    const z = map.getZoom();
+    persist();
+    queueDraw();
+    if (z < MINZ - 1) return;
+    const now = viewKeys(0), ring = viewKeys(1);   // 先載畫面內，再預抓外圍一圈
+    await loadKeys(now);
+    queueDraw();
+    await loadKeys(ring.filter(k => !now.includes(k)));
+    trimCache(new Set(ring.concat(S.point ? nearKeys() : [])));
+  }
+  map.on('moveend', onMove);
+
+  // ---------- 分類 ----------
+  const chipEls = new Map(), grpEls = [];
+  function buildCats() {
+    const box = $('#cats'); box.replaceChildren(); chipEls.clear(); grpEls.length = 0;
+    const cats = Object.keys(S.cats);
+    for (const c of cats) {
+      const subs = S.order.filter(s => s.cat === c);
+      if (!subs.length) continue;
+      const head = E('div', { className: 'grp' }, E('b', null, S.cats[c]),
+        E('button', { className: 'btn sm', type: 'button', onclick: () => { subs.forEach(s => S.off.delete(s.id)); filtersChanged(); } }, '全開'),
+        E('button', { className: 'btn sm', type: 'button', onclick: () => { subs.forEach(s => S.off.add(s.id)); filtersChanged(); } }, '全關'));
+      const chips = E('div', { className: 'chips' });
+      for (const s of subs) {
+        const n = E('span', { className: 'n' }, '');
+        const b = E('button', { className: 'chip', type: 'button', 'aria-pressed': String(!S.off.has(s.id)), title: (s.kinds || []).map(k => KL[k] || k).slice(0, 12).join('、'),
+          onclick: () => { if (S.off.has(s.id)) S.off.delete(s.id); else S.off.add(s.id); filtersChanged(); } },
+          E('span', { className: 'ic', style: 'background:' + s.color + '26' }, s.icon), s.name, n);
+        chipEls.set(s.id, { b, n });
+        chips.append(b);
+      }
+      box.append(head, chips);
+    }
+  }
+  function updateCounts(counts) {
+    for (const [id, o] of chipEls) {
+      o.b.setAttribute('aria-pressed', String(!S.off.has(id)));
+      const c = counts.get(id) || 0;
+      o.n.textContent = map.getZoom() >= MINZ ? String(c) : '';
+    }
+  }
+  function filtersChanged() { saved.off = Array.from(S.off); save(STORE, saved); queueDraw(); renderNear(); }
+
+  // ---------- 查詢點與附近 ----------
+  function nearKeys() {
+    if (!S.point) return [];
+    const dLat = S.r / 111000, dLon = S.r / (111000 * Math.cos(S.point[0] * Math.PI / 180));
+    return keysIn(S.point[0] - dLat, S.point[1] - dLon, S.point[0] + dLat, S.point[1] + dLon, 0);
+  }
+  function drawQuery() {
+    qLayer.clearLayers();
+    if (!S.point) return;
+    qLayer.addLayer(L.circle(S.point, { radius: S.r, color: '#126d70', weight: 1.5, fillOpacity: 0.05, interactive: false }));
+    qLayer.addLayer(L.marker(S.point, { icon: L.divIcon({ className: '', html: E('div', { className: 'qpin' }, '📌'), iconSize: [28, 28], iconAnchor: [8, 26] }), title: '查詢點', keyboard: false, interactive: false }));
+  }
+  function setPoint(ll, label, geo, keepView) {
+    S.point = [+ll[0].toFixed(6), +ll[1].toFixed(6)]; S.pointGeo = !!geo; S.pointLabel = label || '';
+    drawQuery();
+    if (!keepView) {
+      const z = Math.max(map.getZoom(), S.r >= 1000 ? 15 : 16);
+      map.setView(S.point, z);
+    }
+    selectTab('near');
+    persist();
+    renderNear();
+  }
+  let nearSeq = 0;
+  async function renderNear() {
+    const head = $('#nearhead'), list = $('#nearlist');
+    $$('#radius button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.r === S.r)));
+    if (!S.ix) return;
+    if (!S.point) {
+      head.replaceChildren('還沒有查詢點。搜尋地址、按 📍 定位、按 ⊕ 用畫面中心，或在地圖上長按（滑鼠右鍵）選一個點。');
+      list.replaceChildren(E('p', null, E('button', { className: 'btn pri', type: 'button', onclick: useCenter }, '⊕ 用畫面中心查附近')));
+      return;
+    }
+    const seq = ++nearSeq;
+    head.replaceChildren('整理中…');
+    const keys = nearKeys();
+    await loadKeys(keys);
+    if (seq !== nearSeq) return;
+    const by = new Map();
+    let total = 0;
+    for (const k of keys) for (const r of (S.tiles.get(k) || [])) {
+      const d = dist(S.point, [r[0], r[1]]);
+      if (d > S.r) continue;
+      const sid = subOf(r).id;
+      if (!by.has(sid)) by.set(sid, []);
+      by.get(sid).push([d, r]);
+      total++;
+    }
+    const pending = keys.filter(k => { const t = tinfo(k); return (!t || !t.at) && inRegion(k); }).length;
+    const outside = keys.every(k => !inRegion(k));
+    head.replaceChildren(
+      E('div', null, (S.pointLabel ? S.pointLabel + '｜' : '') + '半徑 ' + fmtD(S.r) + ' 內共 ' + total + ' 個點（直線距離；每類列最近 3 個）'),
+      E('div', null, '查詢點 ' + S.point[0].toFixed(5) + ', ' + S.point[1].toFixed(5) + (S.pointGeo ? '（定位，不放進分享連結）' : '')));
+    if (outside) head.append(E('div', { className: 'warn' }, '這裡不在 eco-data 的收錄範圍（目前只有桃園市）。'));
+    else if (pending) head.append(E('div', { className: 'warn' }, '附近有 ' + pending + ' 格 OSM 還沒抓到，清單可能少很多；沒列出的不代表沒有。'));
+    const frag = [], miss = [], hidden = [];
+    for (const c of Object.keys(S.cats)) for (const s of S.order.filter(x => x.cat === c)) {
+      const arr = by.get(s.id);
+      if (S.off.has(s.id)) { if (arr) hidden.push(s.icon + ' ' + s.name + ' ' + arr.length); continue; }
+      if (!arr) { miss.push(s); continue; }
+      arr.sort((a, b) => a[0] - b[0]);
+      frag.push(E('div', { className: 'sub-h' }, E('span', null, s.icon), s.name, E('span', { className: 'n' }, arr.length + ' 個')));
+      arr.slice(0, 3).forEach(([d, r]) => {
+        const src = srcOf(r);
+        frag.push(E('button', { className: 'item', type: 'button', onclick: () => { map.setView([r[0], r[1]], Math.max(map.getZoom(), 18)); openCard(r); } },
+          E('span', { className: 'nm' }, nameOf(r), src ? E('span', { className: 'src' }, SRCTAG[src] || src) : null),
+          E('span', { className: 'k' }, kindOf(r)),
+          E('span', { className: 'd' }, fmtD(d))));
+      });
+    }
+    if (!frag.length) frag.push(E('p', { className: 'note' }, '半徑內沒有收錄的點（已開的分類）。'));
+    if (miss.length) frag.push(E('div', { className: 'miss' }, '半徑內沒有收錄：', miss.map(s => E('span', null, s.icon + ' ' + s.name)), E('div', { className: 'note' }, '未收錄≠沒有，以現場為準。')));
+    if (hidden.length) frag.push(E('div', { className: 'miss' }, '已關閉的分類（到「分類」打開）：', hidden.map(t => E('span', null, t))));
+    list.replaceChildren(...frag);
+  }
+  function useCenter() { const c = map.getCenter(); setPoint([c.lat, c.lng], '畫面中心', false, true); }
+  map.on('contextmenu', e => setPoint([e.latlng.lat, e.latlng.lng], '地圖選取點', false, true));
+
+  // 半徑
+  RADII.forEach(r => $('#radius').append(E('button', { type: 'button', 'data-r': r, 'aria-pressed': 'false', onclick: () => { S.r = r; saved.r = r; save(STORE, saved); drawQuery(); persist(); renderNear(); } }, fmtD(r))));
+
+  // ---------- 定位 ----------
+  let geoLayer = null;
+  $('#locbtn').addEventListener('click', () => {
+    if (!navigator.geolocation) { msg('這個瀏覽器不支援定位。'); return; }
+    msg('定位中…（需要允許位置權限）', 'note');
+    navigator.geolocation.getCurrentPosition(p => {
+      msg('');
+      const ll = [p.coords.latitude, p.coords.longitude], acc = Math.round(p.coords.accuracy || 0);
+      if (geoLayer) map.removeLayer(geoLayer);
+      geoLayer = L.layerGroup([L.circle(ll, { radius: acc, color: '#1565c0', weight: 1, fillOpacity: 0.08, interactive: false }),
+        L.circleMarker(ll, { radius: 7, color: '#fff', weight: 2, fillColor: '#1565c0', fillOpacity: 1, interactive: false })]).addTo(map);
+      setPoint(ll, '目前位置（±' + acc + ' m）', true);
+    }, e => msg('定位失敗：' + (e.code === 1 ? '沒有位置權限' : e.code === 3 ? '逾時' : '取不到位置') + '。可以改用搜尋或長按地圖選點。'), { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 });
+  });
+  $('#hereBtn').addEventListener('click', useCenter);
+
+  // ---------- 搜尋 ----------
+  const sres = $('#sres');
+  function closeRes() { sres.hidden = true; sres.replaceChildren(); }
+  document.addEventListener('click', e => { if (!e.target.closest('#sf')) closeRes(); });
+  function resBtn(title, sub, fn) { return E('button', { type: 'button', onclick: () => { closeRes(); fn(); } }, title, sub ? E('small', null, sub) : null); }
+  async function geocode(q) {
+    const out = [];
+    try {
+      const u = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=tw&accept-language=zh-TW&viewbox=120.95,25.15,121.55,24.4&q=' + encodeURIComponent(q);
+      const r = await fetch(u, { headers: { Accept: 'application/json' } });
+      if (r.ok) for (const a of await r.json()) out.push({ t: String(a.name || a.display_name || '').slice(0, 60), s: String(a.display_name || '').slice(0, 120), ll: [+a.lat, +a.lon] });
+    } catch (e) { /* 改用 Photon */ }
+    if (!out.length) {
+      const r = await fetch('https://photon.komoot.io/api/?limit=5&lat=24.99&lon=121.3&bbox=119.3,21.8,122.1,25.4&q=' + encodeURIComponent(q));
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json();
+      for (const f of (j.features || [])) {
+        const p = f.properties || {};
+        out.push({ t: String(p.name || p.street || q).slice(0, 60), s: [p.city, p.district, p.street, p.housenumber].filter(Boolean).join(' ').slice(0, 120), ll: [f.geometry.coordinates[1], f.geometry.coordinates[0]] });
+      }
+    }
+    return out.filter(o => isFinite(o.ll[0]) && isFinite(o.ll[1]));
+  }
+  $('#sf').addEventListener('submit', async e => {
+    e.preventDefault();
+    const q = $('#q').value.trim();
+    if (!q) return;
+    const m = q.match(/^\s*(-?\d{1,2}\.\d+)\s*[, ，]\s*(-?\d{2,3}\.\d+)\s*$/);
+    if (m) { closeRes(); setPoint([+m[1], +m[2]], '座標 ' + (+m[1]).toFixed(5) + ', ' + (+m[2]).toFixed(5), false); return; }
+    sres.replaceChildren(E('div', { className: 'h' }, '搜尋中…')); sres.hidden = false;
+    // 先找已載入的機能點（不連外）
+    const ql = q.toLowerCase(), local = [];
+    for (const rows of S.tiles.values()) for (const r of rows) { if (r[2] && r[2].toLowerCase().includes(ql)) { local.push(r); if (local.length >= 30) break; } }
+    const c = map.getCenter();
+    local.sort((a, b) => dist([c.lat, c.lng], [a[0], a[1]]) - dist([c.lat, c.lng], [b[0], b[1]]));
+    const kids = [];
+    if (local.length) {
+      kids.push(E('div', { className: 'h' }, '地圖上已載入的機能點'));
+      local.slice(0, 6).forEach(r => kids.push(resBtn(subOf(r).icon + ' ' + nameOf(r), subOf(r).name + '・離畫面中心 ' + fmtD(dist([c.lat, c.lng], [r[0], r[1]])), () => { map.setView([r[0], r[1]], 18); openCard(r); })));
+    }
+    let geo = [], gerr = '';
+    try { geo = await geocode(q); } catch (err) { gerr = err.message || '連不上'; }
+    if (geo.length) {
+      kids.push(E('div', { className: 'h' }, '地址／地名（OpenStreetMap Nominatim／Photon）'));
+      geo.forEach(g => kids.push(resBtn(g.t, g.s, () => setPoint(g.ll, g.t, false))));
+    }
+    if (!kids.length) kids.push(E('div', { className: 'h' }, gerr ? '地址搜尋失敗（' + gerr + '）：請確認網路，或改輸入座標（例：25.1165, 121.2440）' : '找不到。可以補上縣市、區、路名，或改輸入座標。'));
+    sres.replaceChildren(...kids); sres.hidden = false;
+  });
+
+  // ---------- 分享連結與保存 ----------
+  function persist() {
+    const c = map.getCenter();
+    saved.view = [+c.lat.toFixed(5), +c.lng.toFixed(5), map.getZoom()];
+    saved.r = S.r;
+    saved.point = S.point && !S.pointGeo ? S.point : null;   // 定位得到的位置不記
+    save(STORE, saved);
+  }
+  function shareUrl() {
+    const c = map.getCenter(), h = new URLSearchParams();
+    h.set('c', c.lat.toFixed(5) + ',' + c.lng.toFixed(5));
+    h.set('z', String(map.getZoom()));
+    h.set('r', String(S.r));
+    if (S.point && !S.pointGeo) h.set('p', S.point[0].toFixed(5) + ',' + S.point[1].toFixed(5));
+    h.set('off', Array.from(S.off).join(',') || '-');
+    return location.href.split('#')[0] + '#' + h.toString().replace(/%2C/g, ',');
+  }
+  $('#shareBtn').addEventListener('click', async () => {
+    const u = shareUrl();
+    history.replaceState(null, '', u);
+    let ok = false;
+    try { await navigator.clipboard.writeText(u); ok = true; } catch (e) { /* file:// 或沒有權限 */ }
+    msg((ok ? '已複製分享連結' : '分享連結已放在網址列，請自行複製') + '：只含地圖中心、縮放、半徑、查詢點座標與分類開關，不含筆記與定位。' + (location.protocol === 'file:' ? '（現在是本機檔案，連結只有這台電腦能開；從 GitHub Pages 開才能分享給別人。）' : ''), 'note');
+  });
+  function readHash() {
+    const h = new URLSearchParams(location.hash.slice(1)), o = {};
+    const ll = s => { const a = String(s || '').split(',').map(Number); return a.length === 2 && a.every(isFinite) && Math.abs(a[0]) <= 90 && Math.abs(a[1]) <= 180 ? a : null; };
+    if (ll(h.get('c'))) o.c = ll(h.get('c'));
+    if (isFinite(+h.get('z')) && h.get('z')) o.z = Math.max(8, Math.min(19, Math.round(+h.get('z'))));
+    if (RADII.includes(+h.get('r'))) o.r = +h.get('r');
+    if (ll(h.get('p'))) o.p = ll(h.get('p'));
+    if (h.has('off')) o.off = h.get('off') === '-' ? [] : h.get('off').split(',').filter(x => /^[a-z_]{1,20}$/.test(x));
+    return o;
+  }
+
+  // ---------- 筆記（只存在這個瀏覽器） ----------
+  function renderNotes() {
+    noteLayer.clearLayers();
+    const list = $('#noteList');
+    if (!S.notes.length) { list.replaceChildren(E('p', { className: 'note' }, '目前沒有筆記。')); return; }
+    const rows = S.notes.map((n, i) => [n, i]).reverse();
+    list.replaceChildren(...rows.map(([n, i]) => {
+      const ok = isFinite(n.lat) && isFinite(n.lon);
+      if (ok && S.showNotes) {
+        const m = L.marker([n.lat, n.lon], { icon: L.divIcon({ className: 'pm', html: E('span', { style: 'background:#fff8e1' }, '📝'), iconSize: [44, 44], iconAnchor: [22, 22] }), title: '筆記', keyboard: false });
+        m.bindPopup(() => E('div', { className: 'pcard' }, E('b', null, '📝 現場筆記'), E('div', { className: 'm' }, day(n.at) + (n.label ? '｜' + n.label : '')), E('div', { style: 'white-space:pre-wrap;margin-top:4px' }, String(n.text || ''))));
+        noteLayer.addLayer(m);
+      }
+      return E('div', { className: 'nrow' },
+        E('div', { className: 'note' }, day(n.at) + (n.label ? '｜' + n.label : '')),
+        E('div', { className: 'tx' }, String(n.text || '')),
+        E('div', { className: 'a' },
+          ok ? E('button', { className: 'btn sm', type: 'button', onclick: () => map.setView([n.lat, n.lon], 17) }, '前往') : null,
+          E('button', { className: 'btn sm', type: 'button', onclick: () => { if (confirm('刪除這筆筆記？刪除後無法復原。')) { S.notes.splice(i, 1); save(NOTES, S.notes); renderNotes(); } } }, '刪除')));
+    }));
+  }
+  $('#noteSave').addEventListener('click', () => {
+    const t = $('#noteText').value.trim();
+    if (!t) return;
+    const at = S.point || (c => [c.lat, c.lng])(map.getCenter());
+    S.notes.push({ text: t, at: new Date().toISOString(), lat: +at[0].toFixed(6), lon: +at[1].toFixed(6), label: S.point ? (S.pointLabel || '查詢點') : '畫面中心' });
+    save(NOTES, S.notes);
+    $('#noteText').value = '';
+    renderNotes();
+  });
+  $('#noteShow').addEventListener('change', e => { S.showNotes = e.target.checked; renderNotes(); });
+
+  // ---------- 頁籤 ----------
+  function selectTab(t) {
+    $$('.tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
+    $$('.pane').forEach(p => { p.hidden = p.dataset.pane !== t; });
+  }
+  $$('.tabs button').forEach(b => b.addEventListener('click', () => selectTab(b.dataset.tab)));
+
+  // ---------- 說明頁的資料狀態 ----------
+  function renderAbout() {
+    const ix = S.ix, sm = ix.summary || {};
+    const old = sm.oldest && (Date.now() - new Date(sm.oldest).getTime()) / 86400000 > (ix.max_age_days || 30) + 7;
+    $('#aboutData').replaceChildren(
+      E('h3', null, '資料狀態'),
+      E('dl', { className: 'kv' },
+        E('dt', null, '更新'), E('dd', null, day(ix.updated) + '（每天補抓一部分；各格時間不同）'),
+        E('dt', null, 'OSM 格子'), E('dd', null, (sm.done || 0) + ' / ' + (sm.tiles || 0) + ' 格已抓' + (sm.pending ? '，' + sm.pending + ' 格還沒抓' : '')),
+        E('dt', null, '機能點'), E('dd', null, (sm.pois || 0).toLocaleString() + ' 筆' + (sm.extra ? '（其中餐飲補充 ' + sm.extra.toLocaleString() + ' 筆）' : '')),
+        E('dt', null, '最舊／最新'), E('dd', null, day(sm.oldest) + ' ～ ' + day(sm.newest)),
+        E('dt', null, '範圍'), E('dd', null, (ix.regions || []).map(r => r.name).join('、'))),
+      old ? E('div', { className: 'warn' }, '有些格子超過 ' + ((ix.max_age_days || 30) + 7) + ' 天沒更新，資料可能過期。') : '');
+  }
+
+  // ---------- 開始 ----------
+  async function start() {
+    const hash = readHash();
+    if (Array.isArray(saved.off)) S.off = new Set(saved.off);
+    if (hash.off) S.off = new Set(hash.off);
+    if (RADII.includes(saved.r)) S.r = saved.r;
+    if (hash.r) S.r = hash.r;
+    const v = hash.c ? [hash.c[0], hash.c[1], hash.z || 16] : (Array.isArray(saved.view) ? saved.view : [24.9892, 121.3134, 15]);
+    map.setView([v[0], v[1]], v[2] || 15, { animate: false });
+    renderNotes();
+    try {
+      S.ix = await jsonp('index.json', String(Math.floor(Date.now() / 600000)));
+      if (!S.ix || !S.ix.grid || !S.ix.tiles) throw new Error('index 格式不對');
+    } catch (e) {
+      $('#msg').replaceChildren(E('div', { className: 'err' }, '讀不到機能資料（' + e.message + '）。請從 eco-data 資料夾直接開 map.html（旁邊要有 data/site/poi/），或用 GitHub Pages 的網址開。'));
+      return;
+    }
+    S.grid = S.ix.grid;
+    S.cats = S.ix.cats || {};
+    S.order = (S.ix.subs || []).map(s => Array.isArray(s) ? { id: s[0], name: s[1], icon: s[2], color: s[3], cat: s[4] } : s);
+    if (!S.order.length) S.order = Object.keys(S.cats).map(c => ({ id: c, name: S.cats[c], icon: '📍', color: '#607d8b', cat: c }));  // 舊版 index
+    S.order.forEach(s => S.subs.set(s.id, s));
+    buildCats();
+    renderAbout();
+    const p = hash.p || (hash.c ? null : saved.point);
+    if (p) setPoint(p, hash.p ? '分享的查詢點' : '上次的查詢點', false, true); else renderNear();
+    onMove();
+  }
+  start();
+})();
+</script>
+</body>
+</html>

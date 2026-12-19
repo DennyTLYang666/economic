@@ -37,6 +37,7 @@ import urllib.request
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from . import poi_tax
 from .common import ROOT, TZ, SourceError, atomic_write, write_pair
 
 UA = "eco-data/1.0 (scheduled OSM POI batch fetch; one request at a time)"  # 通用名稱，不帶個人資訊；Overpass 對空白／預設 UA 常回 403
@@ -65,10 +66,19 @@ CAT_NAMES = {"food": "餐飲", "daily": "日常", "transit": "交通", "health":
 SUBS = [
     ("conv", "超商", "🏪", "#e8710a", "daily", ["convenience"]),
     ("market", "超市市場", "🛒", "#2e7d32", "daily", ["supermarket", "marketplace", "greengrocer", "butcher", "seafood", "mall", "department_store", "wholesale"]),
-    ("food", "餐廳小吃", "🍜", "#d84315", "food", ["restaurant", "fast_food", "food_court", "deli", "noodles", "bar", "pub", "bbq", "biergarten"]),
-    ("drink", "飲料咖啡", "🧋", "#8d6e63", "food", ["cafe", "beverages", "bubble_tea", "tea", "coffee", "ice_cream", "bakery", "pastry", "confectionery"]),
-    ("rail", "車站捷運", "🚉", "#1565c0", "transit", ["station", "halt", "subway_entrance", "tram_stop", "bus_station"]),
-    ("bus", "公車站", "🚏", "#42a5f5", "transit", ["bus_stop"]),
+    # 餐飲中類（Denny 2026-12-19 要分更細；小類見 pipeline/poi_tax.py）。舊的 food（餐廳小吃）、drink（飲料咖啡）已拆開
+    ("meal", "餐廳（吃飯）", "🍛", "#d84315", "food", ["restaurant", "food_court", "noodles", "bbq"]),
+    ("noodle", "麵食水餃", "🍜", "#e64a19", "food", []),
+    ("breakfast", "早餐早午餐", "🍳", "#f57c00", "food", []),
+    ("fastfood", "速食", "🍔", "#bf360c", "food", ["fast_food"]),
+    ("snack", "點心小吃", "🍢", "#ef6c00", "food", ["deli"]),
+    ("drink", "手搖飲料", "🧋", "#8d6e63", "food", ["beverages", "bubble_tea"]),
+    ("cafe", "咖啡茶館", "☕", "#6d4c41", "food", ["cafe", "coffee", "tea"]),
+    ("sweet", "甜點烘焙", "🍰", "#c2185b", "food", ["ice_cream", "bakery", "pastry"]),
+    ("gift", "伴手禮", "🎁", "#ad1457", "food", ["confectionery"]),
+    ("bar", "酒吧", "🍺", "#5d4037", "food", ["bar", "pub", "biergarten"]),
+    ("rail", "車站捷運", "🚉", "#1565c0", "transit", ["station", "halt", "subway_entrance", "tram_stop"]),
+    ("bus", "公車站", "🚏", "#42a5f5", "transit", ["bus_stop", "bus_station"]),
     ("parking", "停車場", "🅿️", "#3949ab", "transit", ["parking", "parking_entrance"]),
     ("moto", "機車停車", "🛵", "#5c6bc0", "transit", ["motorcycle_parking"]),
     ("fuel", "加油充電", "⛽", "#00838f", "transit", ["fuel", "charging_station"]),
@@ -110,7 +120,7 @@ KIND_KEYS = ["amenity", "healthcare", "shop", "office", "railway", "public_trans
 AMENITY_EXCLUDE = ("bench|waste_basket|bicycle_parking|parking_space|vending_machine|shelter|"
                    "drinking_water|post_box|recycling|waste_disposal|telephone|fountain|clock|grit_bin|hunting_stand")
 # 查詢內容改了就加 1：舊版查詢抓的格子會排在「沒抓過」之後慢慢重抓（index tiles[k].q）
-QUERY_VER = 2
+QUERY_VER = 3   # 3：2026-12-19 加小類與屬性（要 OSM 標籤；沒有原始標籤的格子會排隊重抓）
 
 LICENSE_MD = """# 地圖機能資料（data/site/poi/）授權說明
 
@@ -120,7 +130,7 @@ LICENSE_MD = """# 地圖機能資料（data/site/poi/）授權說明
 - 本資料夾是 OpenStreetMap 的**衍生資料庫**，依 **Open Database License（ODbL）1.0** 提供：https://opendatacommons.org/licenses/odbl/1-0/
   - 你可以自由使用、分享、改作；公開使用時須標示「© OpenStreetMap contributors」。
   - 若公開散布改作後的資料庫，須同樣以 ODbL 提供。
-- 每筆格式：`[緯度, 經度, 名稱, 大類, 類型, 細分類]`；大類 food 餐飲、daily 日常、transit 交通、health 醫療、culture 文化、other 其他；細分類（超商、停車場、診所牙醫…）的名稱、圖示、顏色在 `index.json` 的 `subs`；類型是 OSM 的標籤值（例如 convenience、bus_stop）。停車場、加油、廁所、ATM 等沒有名稱也收，名稱留空。
+- 每筆格式：`[緯度, 經度, 名稱, 大類, 類型, 中類, 來源, 小類, 屬性]`（來源空字串＝OSM；小類、情境定義在 `index.json` 的 `taxonomy`；屬性有「~」＝分類依名稱推測，外帶、座位等沒標＝未知）；大類 food 餐飲、daily 日常、transit 交通、health 醫療、culture 文化、other 其他；細分類（超商、停車場、診所牙醫…）的名稱、圖示、顏色在 `index.json` 的 `subs`；類型是 OSM 的標籤值（例如 convenience、bus_stop）。停車場、加油、廁所、ATM 等沒有名稱也收，名稱留空。
 - **餐飲補充**（第 7 欄有值的列）：OSM 沒收錄的在地餐飲，來自政府開放資料，依「政府資料開放授權條款－第 1 版」（https://data.gov.tw/license）使用，已和 OSM 去重（同名或名稱相近、距離近＝同一家，只顯示 OSM 那筆）：
   - `tour`：交通部觀光署 觀光資訊資料庫（餐飲）。
   - `fda`：衛生福利部食品藥物管理署 食品業者登錄資料集（餐飲場所）；地址以桃園市門牌位置坐標轉座標，只收比對到門牌的。**名稱是登記名稱，可能和招牌不同**。
@@ -262,18 +272,27 @@ def to_poi(el):
     cat, sub, kind = classify(t)
     if not name and sub not in UNNAMED_OK:
         return None
-    return [round(lat, 5), round(lon, 5), name[:80], cat, str(kind)[:40], sub]
+    return make_row(lat, lon, name[:80], kind, sub, "", t)
+
+
+def make_row(lat, lon, name, kind, sub, src="", tags=None):
+    """一筆 POI：[lat, lon, name, 大類, 類型, 中類, 來源, 小類, 屬性]。中類以小類的上層為準（例：amenity=restaurant 但名稱是早餐店 → 早餐）。"""
+    cls, attr = poi_tax.fine(sub, kind, name, tags)
+    sub = poi_tax.CLS_INFO[cls][3]
+    return [round(lat, 5), round(lon, 5), name, SUB_INFO[sub][4], str(kind)[:40], sub, src or "", cls, attr]
 
 
 def upgrade_rows(rows):
-    """舊格式（5 欄、六大類）→ 新格式：依類型補細分類、大類跟著細分類。已是新格式的不動。"""
+    """舊格式（5～8 欄）→ 9 欄：沒有原始標籤，只能依類型＋名稱補中類、小類（名稱判斷的標「~」推測）。已是 9 欄且一致的不動。"""
     out, changed = [], False
     for r in rows:
-        sub = sub_of_kind(r[4])
-        if len(r) >= 6 and r[5] in SUB_INFO and (r[5] == sub or (r[5] == "shop" and sub == "other")):
-            out.append(r)   # 已是新格式且和規則一致（或原本依 shop=* 判斷、規則表沒列的類型）：不動
+        if len(r) >= 9 and r[7] in poi_tax.CLS_INFO and poi_tax.CLS_INFO[r[7]][3] == r[5] and r[5] in SUB_INFO:
+            out.append(r)
             continue
-        out.append([r[0], r[1], r[2], SUB_INFO[sub][4], r[4], sub])
+        sub = sub_of_kind(r[4])
+        if len(r) >= 6 and r[5] == "shop" and sub == "other":
+            sub = "shop"   # 原本依 shop=* 判斷、規則表沒列的類型
+        out.append(make_row(r[0], r[1], r[2], r[4], sub, (r[6] if len(r) > 6 else "") or ""))
         changed = True
     return out, changed
 
@@ -344,21 +363,21 @@ def _grid(rows):
 
 
 CHAIN_M = 40
-FOODISH = {"food", "drink", "conv", "market"}
+CHAIN_COL = 9   # 補充點的「連鎖」旗標欄（只在 data/series/poi_extra.json；寫進格子前拿掉）
 
 
 def dedupe(base, extra, limit_m=80):
-    """extra 裡和 base 是同一個地方的去掉（base 優先）。連鎖（第 8 欄＝1，名稱是公司名）改看距離：
-    CHAIN_M 公尺內 base 有餐飲類的點就去掉。回傳留下的 extra（只留前 7 欄）。"""
+    """extra 裡和 base 是同一個地方的去掉（base 優先）。連鎖（第 10 欄＝1，名稱是公司名）改看距離：
+    CHAIN_M 公尺內 base 有餐飲、超商、超市的點就去掉。回傳留下的 extra（只留前 9 欄）。"""
     g, out = _grid(base), []
     for r in extra:
         a, b = int(r[0] * 1000), int(r[1] * 1000)
         near = [x for i in range(-5, 6) for j in range(-5, 6) for x in g.get((a + i, b + j), ())]   # ±約 500 m（STRONG_M）
-        chain = len(r) > 7 and r[7]
-        if chain and any(len(x) > 5 and x[5] in FOODISH and _dist2(r, x) <= CHAIN_M * CHAIN_M for x in near):
+        chain = len(r) > CHAIN_COL and r[CHAIN_COL]
+        if chain and any(len(x) > 5 and (x[3] == "food" or x[5] in ("conv", "market")) and _dist2(r, x) <= CHAIN_M * CHAIN_M for x in near):
             continue
         if not any(same_place(r, x, limit_m) for x in near):
-            out.append(r[:7])
+            out.append(r[:CHAIN_COL])
     return out
 
 
@@ -366,18 +385,29 @@ def series_dir(site_dir):
     return Path(site_dir).parent / "series"
 
 
+def norm_extra(r):
+    """補充點統一成 9 欄（＋連鎖旗標）；舊版（7、8 欄：第 8 欄是連鎖旗標）依名稱補小類。"""
+    if len(r) >= 9 and r[7] in poi_tax.CLS_INFO:
+        return r
+    chain = r[7] if len(r) == 8 else 0
+    hint = "beverages" if (len(r) > 5 and r[5] == "drink") else (r[4] if len(r) > 4 else "restaurant")
+    row = make_row(r[0], r[1], r[2], hint, sub_of_kind(hint), r[6] if len(r) > 6 else "manual")
+    return row + ([1] if chain else [])
+
+
 def load_extras(site_dir):
-    """{格子: [[lat, lon, name, cat, kind, sub, src], ...]}；沒有檔案＝{}。"""
+    """{格子: [[lat, lon, name, cat, kind, sub, src, cls, attr, (chain)], ...]}；沒有檔案＝{}。"""
     try:
         doc = json.loads((series_dir(site_dir) / EXTRA_FILE).read_text(encoding="utf-8"))
-        return doc.get("tiles") or {} if isinstance(doc, dict) else {}
+        tiles = doc.get("tiles") or {} if isinstance(doc, dict) else {}
+        return {k: [norm_extra(r) for r in v] for k, v in tiles.items()}
     except (OSError, ValueError):
         return {}
 
 
 def put_tile(d, key, osm_rows, extras, limit_m=80):
     """寫一格：OSM 的點＋這格的補充點（和 OSM 重複的不放）。回傳 index 的部分欄位 {n, x}。"""
-    osm_rows = [r for r in osm_rows if len(r) < 7]
+    osm_rows = [r for r in osm_rows if not (len(r) > 6 and r[6])]   # 第 7 欄有值＝補充點（重做時換新的）
     add = dedupe(osm_rows, (extras or {}).get(key) or [], limit_m)
     rows = osm_rows + add
     rows.sort(key=lambda p: (p[0], p[1], p[2]))
@@ -530,10 +560,11 @@ def write_index(d, cfg, tiles, now):
         "grid": cfg["grid"],
         "key": "ix_iy；ix=floor((lon-origin_lon)/tile)，iy=floor((lat-origin_lat)/tile)；檔名 t_<ix>_<iy>.json",
         "regions": cfg["regions"],
-        "fields": ["lat", "lon", "name", "cat", "kind", "sub", "src"],
-        "src": dict(EXTRA_SRC, _說明="第 7 欄有值＝補充來源（不是 OSM），已和 OSM 去重；沒有第 7 欄＝OpenStreetMap。tiles[k].x＝這格的補充筆數；沒有 at＝還沒抓過 OSM"),
+        "fields": ["lat", "lon", "name", "cat", "kind", "sub", "src", "cls", "attr"],
+        "src": dict(EXTRA_SRC, _說明="第 7 欄有值＝補充來源（不是 OSM），已和 OSM 去重；空字串或沒有第 7 欄＝OpenStreetMap。tiles[k].x＝這格的補充筆數；沒有 at＝還沒抓過 OSM"),
         "cats": CAT_NAMES,
         "subs": [{"id": x[0], "name": x[1], "icon": x[2], "color": x[3], "cat": x[4], "kinds": x[5]} for x in SUBS],   # kinds：舊格式（5 欄）用類型對應
+        "taxonomy": poi_tax.taxonomy_doc(CAT_NAMES, SUBS),   # 大／中／小分類與情境（兩張地圖共用）
         "unnamed": "名稱空白＝OSM 沒有名稱（停車場、加油、廁所、ATM 等也收），畫面用細分類名稱代替",
         "query_ver": QUERY_VER,
         "max_age_days": cfg["max_age_days"],

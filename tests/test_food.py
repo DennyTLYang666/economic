@@ -38,19 +38,20 @@ class Parse(unittest.TestCase):
     def test_tour(self):
         rows = food.parse_tour(mock_server.food_tour_zip(), ["桃園市"])
         self.assertEqual([r[2] for r in rows], ["觀光測試餐廳"])   # 台北、沒座標的不收
-        self.assertEqual(rows[0][3:], ["food", "restaurant", "food", "tour"])
+        self.assertEqual(rows[0][3:], ["food", "restaurant", "meal", "tour", "meal_other", "~"])   # 只有名稱：小類是推測
 
     def test_fda(self):
         pairs = food.parse_fda(mock_server.food_fda_zip(), ["桃園市"], food.DEFAULT["exclude"])
         self.assertEqual([p[0] for p in pairs], ["測試小吃店", "好喝咖啡有限公司", "觀光測試餐廳股份有限公司", "路段小吃"])  # 同名同址、超商、販售場所、新北不收
         rows, st = food.geocode_fda(pairs, mock_server.addr_csv().encode("utf-8"), ["門牌"])
         self.assertEqual(st, {"total": 4, "kept": 3, "imprecise": 1, "missing": 0, "chain_names": 0})   # 路段才比對得到的不收
-        self.assertTrue(all(len(r) == 7 for r in rows))
+        self.assertTrue(all(len(r) == 9 for r in rows))
         rows2, st2 = food.geocode_fda(pairs + [("測試小吃店", "桃園市中壢區測試路2號")], mock_server.addr_csv().encode("utf-8"), ["門牌"], chain_min=2)
-        self.assertEqual(sorted(r[7] for r in rows2 if len(r) > 7), [1, 1])            # 同名 2 家（chain_min=2）＝連鎖
+        self.assertEqual(sorted(r[9] for r in rows2 if len(r) > 9), [1, 1])            # 同名 2 家（chain_min=2）＝連鎖（第 10 欄）
         by = {r[2]: r for r in rows}
-        self.assertEqual(by["好喝咖啡"][5:], ["drink", "fda"])          # 公司字尾拿掉；名稱有咖啡＝飲料咖啡
-        self.assertEqual(by["測試小吃店"][4:], ["restaurant", "food", "fda"])
+        self.assertEqual(by["好喝咖啡"][5:8], ["cafe", "fda", "coffee"])          # 公司字尾拿掉；名稱有咖啡＝咖啡廳（推測）
+        self.assertEqual(by["測試小吃店"][4:8], ["restaurant", "meal", "fda", "casual"])
+        self.assertTrue(all("~" in r[8].split(",") for r in rows))
 
     def test_names_and_dedupe(self):
         self.assertEqual(poi.name_key("觀光測試餐廳股份有限公司"), poi.name_key("觀光測試"))
@@ -65,12 +66,12 @@ class Parse(unittest.TestCase):
         self.assertFalse(poi.same_place(b, [24.9045, 121.2, "航空港360度景觀旋轉餐廳"], 80))    # 500 m：不算
         self.assertFalse(poi.same_place([24.9, 121.2, "八方雲集"], [24.9020, 121.2, "八方雲集中壢"], 80))   # 短名稱（4 字）只看 80 m：別的分店
         self.assertFalse(poi.same_place(a, [24.9, 121.2, "", "transit", "parking", "parking"], 80))          # 沒名稱不算
-        osm = [[24.9, 121.2, "麥當勞", "food", "fast_food", "food"]]
-        chain = [24.9002, 121.2, "和德昌", "food", "restaurant", "food", "fda", 1]
+        osm = [[24.9, 121.2, "麥當勞", "food", "fast_food", "fastfood", "", "burger", ""]]
+        chain = [24.9002, 121.2, "和德昌", "food", "restaurant", "meal", "fda", "meal_other", "~", 1]
         self.assertEqual(poi.dedupe(osm, [chain]), [])                                    # 連鎖：22 m 內 OSM 有餐飲點＝同一家
-        self.assertEqual(poi.dedupe(osm, [chain[:7]]), [chain[:7]])                       # 不是連鎖：名稱對不上就留
+        self.assertEqual(poi.dedupe(osm, [chain[:9]]), [chain[:9]])                       # 不是連鎖：名稱對不上就留
         far = [24.9010, 121.2] + chain[2:]
-        self.assertEqual(poi.dedupe(osm, [far]), [far[:7]])                               # 連鎖但 111 m：留，且不帶第 8 欄
+        self.assertEqual(poi.dedupe(osm, [far]), [far[:9]])                               # 連鎖但 111 m：留，且不帶第 10 欄
         self.assertEqual(food.clean_name("八方雲集國際股份有限公司"), "八方雲集")
         self.assertEqual([food.sub_of(n) for n in ("吳家飲食店", "清心福全冷飲站", "阿婆豆花", "牛肉麵")], ["food", "drink", "drink", "food"])
         merged = food.merge_sources([a, [24.9001, 121.2, "阿明", "food", "restaurant", "food", "tour"]], 80)
@@ -109,7 +110,7 @@ class Refresh(Base):
         self.assertEqual(sorted(r[6] for r in ex["tiles"][KEY]), ["fda", "fda", "tour"])
         rows = self.tile()
         self.assertEqual(sorted(r[2] for r in rows), ["", "好喝咖啡", "測試小吃", "觀光測試餐廳"])   # OSM 2 筆＋補充 2 筆，沒有重覆
-        self.assertEqual(sum(1 for r in rows if len(r) == 7), 2)
+        self.assertEqual(sum(1 for r in rows if r[6]), 2)
         t = self.idx()["tiles"][KEY]
         self.assertEqual((t["n"], t["x"], t["q"]), (4, 2, poi.QUERY_VER))
         self.assertEqual(self.idx()["summary"]["extra"], 2)
@@ -146,8 +147,8 @@ class Refresh(Base):
         st = food.refresh(cfg, self.pcfg, self.tmp, NOW, get=fake_get())
         self.assertEqual(st["sources"]["manual"]["missing"], ["找不到的店"])
         rows = {r[2]: r for r in self.extra()["tiles"][KEY]}
-        self.assertEqual(rows["竹圍雙胞胎"][5:], ["food", "manual"])
-        self.assertEqual(rows["自量座標冰店"][5:], ["drink", "manual"])
+        self.assertEqual(rows["竹圍雙胞胎"][5:8], ["snack", "manual", "oldsnack"])   # 名稱有雙胞胎＝古早味點心
+        self.assertEqual(rows["自量座標冰店"][5:8], ["sweet", "manual", "icecream"])
         self.assertTrue(any("找不到的店" in e for e in st["errors"]))
 
 

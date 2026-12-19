@@ -45,7 +45,6 @@ DEFAULT = {
     "chain_min": 15,                # 同一個登記名稱在範圍內有這麼多家＝連鎖（名稱是公司名，和 OSM 的店名對不上）：40 公尺內 OSM 有餐飲點就不放
     "manual": [],
 }
-DRINK = re.compile(r"咖啡|茶|飲(?!食)|冰|豆花|甜|烘焙|麵包|蛋糕|糕餅|手搖|果汁|奶|cafe|coffee|tea|bakery", re.I)
 SRC_ORDER = {"manual": 0, "tour": 1, "fda": 2}
 
 
@@ -72,15 +71,17 @@ def clean_name(s):
 
 
 def sub_of(name, hint=None):
-    """名稱看起來是飲料、咖啡、甜點、麵包 → drink；其他 → food（餐廳小吃）。"""
-    if hint in ("food", "drink"):
-        return hint
-    return "drink" if DRINK.search(name or "") else "food"
+    """名稱 → 餐飲中類（依 pipeline/poi_tax.py 的名稱規則推測；hint＝手動補充填的 food／drink）。"""
+    return row(0, 0, name, "manual", hint)[5]
 
 
 def row(lat, lon, name, src, hint=None):
-    sub = sub_of(name, hint)
-    return [round(float(lat), 5), round(float(lon), 5), clean_name(name), "food", "beverages" if sub == "drink" else "restaurant", sub, src]
+    """補充點：9 欄（和格子同格式）。只有名稱，小類一律是推測（屬性帶「~」）。"""
+    kind = "beverages" if hint == "drink" else "restaurant"
+    r = poi.make_row(float(lat), float(lon), clean_name(name), kind, poi.sub_of_kind(kind), src)
+    if "~" not in r[8].split(","):
+        r[8] = ",".join(["~"] + [x for x in r[8].split(",") if x])
+    return r
 
 
 def _in_cities(addr, cities):
@@ -220,7 +221,7 @@ def refresh(cfg, pcfg, root, now, get=http_get):
     """下載來源 → 補充點 → 存 data/series/poi_extra.json → 併進格子。
     任一來源失敗：用上一次存的那個來源的點（不讓整批補充點消失）；全部失敗就不動舊檔。回傳狀態。"""
     old = read_doc(root) or {}
-    old_rows = [r for rows in (old.get("tiles") or {}).values() for r in rows]
+    old_rows = [poi.norm_extra(r) for rows in (old.get("tiles") or {}).values() for r in rows]
     st = {"sources": {}, "errors": []}
     rows = []
     addr_raw = None
@@ -264,7 +265,7 @@ def refresh(cfg, pcfg, root, now, get=http_get):
            "sources": {k: {"name": poi.EXTRA_SRC.get(k, k), **v} for k, v in st["sources"].items()},
            "license": "政府資料開放授權條款－第 1 版（https://data.gov.tw/license）；手動補充為 eco-data 自建",
            "note": "OSM 沒收錄的在地美食；寫進 data/site/poi/ 格子時再和 OSM 去重。食藥署的名稱是登記名稱，可能和招牌不同。",
-           "fields": ["lat", "lon", "name", "cat", "kind", "sub", "src", "chain"],
+           "fields": ["lat", "lon", "name", "cat", "kind", "sub", "src", "cls", "attr", "chain"],
            "count": sum(len(v) for v in tiles.values()), "tiles": {k: tiles[k] for k in sorted(tiles, key=poi.split_key)}}
     extra_path(root).parent.mkdir(parents=True, exist_ok=True)
     atomic_write(extra_path(root), json.dumps(doc, ensure_ascii=False, separators=(",", ":")))
