@@ -156,7 +156,7 @@ class ImportCache(unittest.TestCase):
         # 只有處理後資料的舊格（5 欄）：upgrade 補細分類
         (site / "poi" / "t_75_70.json").write_text(json.dumps([[24.41, 120.96, "店", "daily", "convenience"]]), encoding="utf-8")
         self.assertEqual(poi.upgrade(c, site, NOW), 1)
-        self.assertEqual(json.loads((site / "poi" / "t_75_70.json").read_text(encoding="utf-8")), [[24.41, 120.96, "店", "daily", "convenience", "conv"]])
+        self.assertEqual(json.loads((site / "poi" / "t_75_70.json").read_text(encoding="utf-8")), [[24.41, 120.96, "店", "daily", "convenience", "conv", "", "conv_other", ""]])
         self.assertEqual(poi.upgrade(c, site, NOW), 0)
         with self.assertRaises(ValueError):
             poi.import_cache(c, self.tmp / "cache", site, NOW, cache_origin=(24.41, 120.95))

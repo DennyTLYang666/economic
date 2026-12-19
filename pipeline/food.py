@@ -77,8 +77,10 @@ def sub_of(name, hint=None):
 
 def row(lat, lon, name, src, hint=None):
     """補充點：9 欄（和格子同格式）。只有名稱，小類一律是推測（屬性帶「~」）。"""
-    kind = "beverages" if hint == "drink" else "restaurant"
-    r = poi.make_row(float(lat), float(lon), clean_name(name), kind, poi.sub_of_kind(kind), src)
+    r = poi.make_row(float(lat), float(lon), clean_name(name), "restaurant", "meal", src)   # 先看名稱
+    if hint == "drink" and r[7] == "meal_other":   # 名稱看不出來、手動補充說是飲料
+        r = poi.make_row(float(lat), float(lon), clean_name(name), "beverages", "drink", src)
+        r[7], r[5] = "drink_other", "drink"
     if "~" not in r[8].split(","):
         r[8] = ",".join(["~"] + [x for x in r[8].split(",") if x])
     return r

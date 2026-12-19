@@ -73,7 +73,7 @@ class Parse(unittest.TestCase):
         far = [24.9010, 121.2] + chain[2:]
         self.assertEqual(poi.dedupe(osm, [far]), [far[:9]])                               # 連鎖但 111 m：留，且不帶第 10 欄
         self.assertEqual(food.clean_name("八方雲集國際股份有限公司"), "八方雲集")
-        self.assertEqual([food.sub_of(n) for n in ("吳家飲食店", "清心福全冷飲站", "阿婆豆花", "牛肉麵")], ["food", "drink", "drink", "food"])
+        self.assertEqual([food.sub_of(n) for n in ("吳家飲食店", "清心福全冷飲站", "阿婆豆花", "牛肉麵")], ["meal", "drink", "sweet", "noodle"])   # 中類（名稱推測）
         merged = food.merge_sources([a, [24.9001, 121.2, "阿明", "food", "restaurant", "food", "tour"]], 80)
         self.assertEqual([r[6] for r in merged], ["tour"])   # 觀光署優先於食藥署
 
@@ -110,7 +110,7 @@ class Refresh(Base):
         self.assertEqual(sorted(r[6] for r in ex["tiles"][KEY]), ["fda", "fda", "tour"])
         rows = self.tile()
         self.assertEqual(sorted(r[2] for r in rows), ["", "好喝咖啡", "測試小吃", "觀光測試餐廳"])   # OSM 2 筆＋補充 2 筆，沒有重覆
-        self.assertEqual(sum(1 for r in rows if r[6]), 2)
+        self.assertEqual(sum(1 for r in rows if len(r) > 6 and r[6]), 2)
         t = self.idx()["tiles"][KEY]
         self.assertEqual((t["n"], t["x"], t["q"]), (4, 2, poi.QUERY_VER))
         self.assertEqual(self.idx()["summary"]["extra"], 2)
