@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """共用工具（只用標準函式庫）。"""
 import csv
+import http.client
 import json
 import os
 import time
@@ -64,6 +65,8 @@ def http_get(u, retries=2, timeout=25, backoff=None, post=False):  # post=True�
                 break
         except (urllib.error.URLError, OSError) as e:
             last = str(getattr(e, "reason", e))
+        except http.client.HTTPException as e:  # 例：IncompleteRead（下載到一半斷線）；不是 OSError，沒接住會讓整次更新中止
+            last = "%s（下載不完整）" % e.__class__.__name__
         if i < retries:
             time.sleep(backoff * (i + 1))
     raise SourceError("%s：%s" % (u.split("?")[0], last))

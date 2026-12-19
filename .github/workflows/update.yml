@@ -147,15 +147,10 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    env:
-      ECO_BASE: ${{ vars.ECO_BASE }}   # repo 變數（Settings → Variables）：eco-data 網站網址，結尾要有 /
     steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: |
-            wrangler.jsonc
-            wrangler.map.jsonc
-            map.html
+          sparse-checkout: wrangler.jsonc
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v4
         with:
@@ -167,7 +162,22 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: deploy
-      # map：map.html → index.html，BASE 從本機的 data/site/poi/ 換成 eco-data 網站的 poi/（先部署 eco-data 再部署 map）
+
+  # map 不依賴這次抓的資料（資料從 eco-data 站讀），所以不等 update：資料更新失敗時 map 照樣能部署
+  map:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      ECO_BASE: ${{ vars.ECO_BASE }}   # repo 變數（Settings → Variables）：eco-data 網站網址，結尾要有 /
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            wrangler.map.jsonc
+            map.html
+          sparse-checkout-cone-mode: false
+      # map：map.html → index.html，BASE 從本機的 data/site/poi/ 換成 eco-data 網站的 poi/（eco-data 站要先有資料；第一次部署後就不需要等）
       - name: 組出 map 網站
         id: map
         run: |
