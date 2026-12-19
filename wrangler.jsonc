@@ -1,0 +1,10 @@
+// Cloudflare Workers：eco-data 公開資料站（網址不寫在 repo 裡）
+// repo 叫 economic，Worker 名稱由下面的 name 決定。
+// 由 .github/workflows/update.yml 的 cloudflare 工作部署：網站根目錄＝data/site（例 /weather.json、/poi/index.js），data/series 與程式不上傳。
+{
+  "name": "eco-data",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": { "directory": "./_eco" }
+}

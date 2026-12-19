@@ -8,7 +8,8 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <!--
   小楊機能地圖（獨立版，2026-12-19；原名「在地機能地圖」）
-  - 資料：同一個資料夾的 data/site/poi/（index.js、t_<ix>_<iy>.js，JSONP），file:// 與 GitHub Pages 都能開。
+  - 資料：BASE 指的 poi/ 資料夾（index.js、t_<ix>_<iy>.js，JSONP；預設是同資料夾的 data/site/poi/，file:// 也能開）。
+    Cloudflare 部署時 update.yml 會把 BASE 那一行換成 eco-data 網站的網址：那一行要保持原樣、只出現一次。
   - 只有公開地圖資料（OpenStreetMap、交通部觀光署、衛福部食藥署），沒有客戶資料；不需要登入。
   - 地址搜尋才會連外（OpenStreetMap Nominatim，失敗改 Photon），搜尋字會送到該服務。
   - 現場筆記只存在這個瀏覽器（localStorage 的 field_notes，和 field-map 同格式），不會上傳、不會放進分享連結。
@@ -227,6 +228,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
     <div class="pane" data-pane="scen" hidden>
       <div class="note">選一個情境，地圖和「附近」只列符合的點；再按一次或按地圖上方的情境列取消。情境依 OSM 標註與名稱推測（推測的會標出來）；外帶、座位等沒標＝未知，不代表沒有。</div>
       <div id="scens"></div>
+      <div id="scenHide" class="note"></div>
     </div>
     <div class="pane" data-pane="cat" hidden>
       <div class="note">大類→中類→小類。點中類開關整類，按「小類」可以逐項開關；虛線＝部分開。數字是目前畫面裡的筆數。設定會記在這個瀏覽器，也會放進分享連結。</div>
@@ -668,17 +670,64 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
     if (!S.scens.length) { box.append(E('p', { className: 'note' }, '這份資料還沒有情境定義（eco-data 舊版）。')); return; }
     const groups = [];
     S.scens.forEach(sc => { if (!groups.includes(sc.group)) groups.push(sc.group); });
+    scenGrpEls.clear();
     for (const g of groups) {
-      box.append(E('div', { className: 'scgrp' }, g));
-      box.append(E('div', { className: 'chips' }, S.scens.filter(sc => sc.group === g).map(sc => {
+      const gh = E('div', { className: 'scgrp' }, g);
+      const gc = E('div', { className: 'chips' });
+      scenGrpEls.set(g, [gh, gc]);
+      box.append(gh, gc);
+      gc.append(...S.scens.filter(sc => sc.group === g).map(sc => {
         const b = E('button', { className: 'chip sc', type: 'button', 'aria-pressed': 'false', title: sc.note || '',
           onclick: () => setScen(S.scen && S.scen.id === sc.id ? null : sc.id) }, E('span', { className: 'ic' }, sc.icon), sc.name,
           (S.scenN || {})[sc.id] != null ? E('span', { className: 'scn' + (S.scenN[sc.id] < 30 ? ' low' : '') }, S.scenN[sc.id] < 30 ? '資料少' : '') : null);
         scenEls.set(sc.id, b);
         return b;
-      })));
+      }));
     }
+    paintScenAvail();
   }
+  // 還沒資料的情境先不列：全區 0 筆，或查詢點／畫面中心 5 km 內（情境最多放大到 5 km）沒有符合的點
+  const scenGrpEls = new Map();
+  const SCEN_NEAR_R = 5000;
+  let scenNear = null, scenNearSeq = 0, scenNearT = 0;
+  const scenHasData = id => !(S.scenN && S.scenN[id] === 0) && !(scenNear && scenNear[id] === 0);
+  function paintScenAvail() {
+    const hid = [];
+    for (const sc of S.scens) {
+      const b = scenEls.get(sc.id);
+      if (!b) continue;
+      const show = scenHasData(sc.id) || (S.scen && S.scen.id === sc.id);   // 正在用的不藏
+      b.hidden = !show;
+      if (!show) hid.push(sc.name);
+    }
+    scenGrpEls.forEach(([gh, gc]) => { const any = [...gc.children].some(b => !b.hidden); gh.hidden = gc.hidden = !any; });
+    $('#scenHide').textContent = hid.length ? (scenNear ? '這一帶 5 km 內' : '目前資料') + '還沒有資料的 ' + hid.length + ' 個情境先不列（' + hid.slice(0, 4).join('、') + (hid.length > 4 ? '…' : '') + '）；資料補上後會自動出現。' : '';
+  }
+  async function refreshScenAvail() {
+    if (FOCUS || !S.ix || !S.scens.length) return;
+    const seq = ++scenNearSeq, C = qc(), keys = keysAround(C, SCEN_NEAR_R);
+    if (keys.length > MAX_TILES) return;
+    await loadKeys(keys);
+    if (seq !== scenNearSeq) return;
+    // 有格子讀不到：不能當成「沒資料」，退回只看全區筆數
+    if (keys.some(k => S.ix.tiles[k] && !S.tiles.has(k))) { scenNear = null; paintScenAvail(); return; }
+    const cnt = Object.fromEntries(S.scens.map(sc => [sc.id, 0]));
+    const defs = S.scens.map(sc => ({ id: sc.id, set: new Set(sc.cls), any: sc.any, none: sc.none }));
+    await scanRows(keys, C, SCEN_NEAR_R, (d, r) => {
+      const c = clsOf(r);
+      let at = null;
+      for (const x of defs) {
+        if (!x.set.has(c)) continue;
+        if (x.any.length || x.none.length) { at = at || attrsOf(r); if ((x.any.length && !x.any.some(a => at.has(a))) || x.none.some(a => at.has(a))) continue; }
+        cnt[x.id]++;
+      }
+    });
+    if (seq !== scenNearSeq) return;
+    scenNear = cnt;
+    paintScenAvail();
+  }
+  const queueScenAvail = () => { clearTimeout(scenNearT); scenNearT = setTimeout(() => { if (curTab() === 'scen') refreshScenAvail(); }, 600); };
+  map.on('moveend', queueScenAvail);
   function setScen(id) {
     const sc = S.scens.find(x => x.id === id) || null;
     S.scen = sc ? Object.assign({}, sc, { set: new Set(sc.cls) }) : null;
@@ -687,6 +736,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
     bar.hidden = !sc;
     if (sc) bar.textContent = sc.icon + ' 情境：' + sc.name + '　✕ 取消';
     saved.scen = sc ? sc.id : null; save(STORE, saved);
+    paintScenAvail();
     queueDraw(); renderNear();
   }
   $('#scenbar').addEventListener('click', () => setScen(null));
@@ -1153,7 +1203,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
     if (!m.brand && !FOCUS) {
       const nq = SearchCore.norm(q);
       const clsHit = new Set([...S.cls.entries()].filter(([, c]) => SearchCore.norm(c.name).includes(nq)).map(([id]) => id));
-      S.scens.filter(sc => SearchCore.norm(sc.name).includes(nq) || sc.cls.some(c => clsHit.has(c))).slice(0, 4).forEach(sc => {
+      S.scens.filter(sc => scenHasData(sc.id) && (SearchCore.norm(sc.name).includes(nq) || sc.cls.some(c => clsHit.has(c)))).slice(0, 4).forEach(sc => {
         scKids.push(resBtn(sc.icon + ' 情境：' + sc.name, '看附近符合的點（' + rLabel() + '；不夠會自動放大）', () => { setScen(sc.id); selectTab('near'); }));
       });
       if (scKids.length) scKids.unshift(E('div', { className: 'h' }, '情境'));
@@ -1280,7 +1330,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
     $$('.tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
     $$('.pane').forEach(p => { p.hidden = p.dataset.pane !== t; });
   }
-  $$('.tabs button').forEach(b => b.addEventListener('click', () => selectTab(b.dataset.tab)));
+  $$('.tabs button').forEach(b => b.addEventListener('click', () => { selectTab(b.dataset.tab); if (b.dataset.tab === 'scen') refreshScenAvail(); }));
 
   // ---------- 頁尾說明的資料日期 ----------
   function renderAbout() {   // 說明（頁尾、預設收起）：只留一行資料日期
@@ -1425,7 +1475,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
       S.ix = await jsonp('index.json', String(Math.floor(Date.now() / 600000)));
       if (!S.ix || !S.ix.grid || !S.ix.tiles) throw new Error('index 格式不對');
     } catch (e) {
-      $('#msg').replaceChildren(E('div', { className: 'err' }, '讀不到機能資料（' + e.message + '）。請從 eco-data 資料夾直接開 map.html（旁邊要有 data/site/poi/），或用 GitHub Pages 的網址開。'));
+      $('#msg').replaceChildren(E('div', { className: 'err' }, '讀不到機能資料（' + e.message + '）。請確認網路後重新整理；資料可能正在更新，稍後再試。'));
       return;
     }
     S.grid = S.ix.grid;
