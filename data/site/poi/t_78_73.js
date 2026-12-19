@@ -1,0 +1,1 @@
+window.ECO_JSONP&&window.ECO_JSONP("data/site/poi/t_78_73.json",[[24.54104,121.08076,"頭前溪水源保護區界 36","other","boundary_stone","other","","other",""],[24.54936,121.07346,"日軍軍營遺址","culture","attraction","sight","","sight",""],[24.55854,121.10243,"鹿林道營地","culture","camp_site","sight","","camp",""]]);
