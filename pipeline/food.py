@@ -269,7 +269,7 @@ def refresh(cfg, pcfg, root, now, get=http_get):
            "count": sum(len(v) for v in tiles.values()), "tiles": {k: tiles[k] for k in sorted(tiles, key=poi.split_key)}}
     extra_path(root).parent.mkdir(parents=True, exist_ok=True)
     atomic_write(extra_path(root), json.dumps(doc, ensure_ascii=False, separators=(",", ":")))
-    n_tiles, n_add = poi.apply_extras(pcfg, Path(root) / "data" / "site", now, tiles, cfg["dedupe_m"])
+    n_tiles, n_add = poi.apply_extras(pcfg, Path(root) / "data" / "site", now, None, cfg["dedupe_m"])   # None＝讀全部補充檔（含停車），不然停車補充點會被洗掉
     st.update(ok=not st["errors"], count=doc["count"], merged=n_add, tiles=n_tiles, updated=doc["updated"])
     return st
 

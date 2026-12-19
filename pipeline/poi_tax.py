@@ -18,7 +18,11 @@ CLS = [
     ("bento", "便當自助餐", "🍱", "meal"), ("rice", "飯類（滷肉飯、燴飯、丼飯）", "🍚", "meal"), ("casual", "小吃店、食堂", "🥢", "meal"),
     ("stirfry", "中式合菜熱炒", "🥘", "meal"), ("hotpot", "火鍋", "🍲", "meal"), ("bbq", "燒烤鐵板燒", "🍖", "meal"),
     ("buffet", "吃到飽", "🍽️", "meal"), ("steak", "牛排西餐", "🥩", "meal"), ("intl", "異國料理（日韓泰越…）", "🍣", "meal"),
-    ("seafood", "海鮮", "🦐", "meal"), ("veg", "素食", "🥬", "meal"), ("meal_other", "其他餐廳", "🍴", "meal"),
+    ("seafood", "海鮮", "🦐", "meal"), ("veg", "素食", "🥬", "meal"),
+    # 台式小吃專門店（Denny 2026-12-19：其他餐廳太多）
+    ("mutton", "羊肉（羊肉爐、羊肉湯）", "🐑", "meal"), ("ginger", "麻油雞、薑母鴨", "🐓", "meal"), ("geng", "羹品（肉羹、魷魚羹）", "🥄", "meal"),
+    ("soup", "湯品（豬血湯、酸辣湯、四神湯）", "🥣", "meal"), ("zongzi", "肉粽", "🍙", "meal"), ("trotter", "豬腳", "🐷", "meal"),
+    ("meal_other", "其他餐廳", "🍴", "meal"),
     # 麵食
     ("noodle", "麵店（牛肉麵、拉麵、麵線）", "🍜", "noodle"), ("dumpling", "水餃鍋貼包子", "🥟", "noodle"),
     # 早餐
@@ -54,7 +58,7 @@ CLS = [
     # 交通
     ("train", "火車站", "🚆", "rail"), ("hsr", "高鐵站", "🚄", "rail"), ("mrt", "捷運機場線", "🚇", "rail"),
     ("stop", "公車站牌", "🚏", "bus"), ("terminal", "轉運站", "🚌", "bus"),
-    ("carpark", "停車場", "🅿️", "parking"), ("motopark", "機車停車", "🛵", "moto"),
+    ("carpark", "停車場", "🅿️", "parking"), ("roadside", "路邊停車格", "🅿️", "parking"), ("motopark", "機車停車", "🛵", "moto"),
     ("gas", "加油站", "⛽", "fuel"), ("ev", "充電站", "🔌", "fuel"), ("ubike", "公共自行車", "🚲", "bike"),
     # 醫療
     ("hospital", "醫院", "🏥", "hospital"),
@@ -74,6 +78,7 @@ CLS = [
     ("stadium", "體育場", "🏟️", "park"),
     ("sight", "景點", "📸", "sight"), ("museum", "博物館美術館", "🏛️", "sight"), ("culture", "劇場影城藝文", "🎭", "sight"), ("camp", "露營野餐", "🏕️", "sight"),
     ("hotel", "飯店旅館", "🏨", "stay"), ("bnb", "民宿", "🏡", "stay"), ("motel", "汽車旅館", "🏩", "stay"),
+    ("ktv", "KTV 唱歌", "🎤", "fun"), ("fun_other", "其他娛樂（電玩、密室、保齡球）", "🎳", "fun"),
     ("other", "其他", "📍", "other"),
 ]
 CLS_INFO = {c[0]: c for c in CLS}
@@ -89,7 +94,7 @@ DEFAULT_CLS = {"meal": "meal_other", "noodle": "noodle", "breakfast": "breakfast
                "rail": "train", "bus": "stop", "parking": "carpark", "moto": "motopark", "fuel": "gas", "bike": "ubike",
                "hospital": "hospital", "clinic": "general", "pharmacy": "pharmacy", "care": "social",
                "school": "school_other", "tutor": "cram", "gov": "office", "toilet": "toilet",
-               "worship": "worship_other", "park": "park", "sight": "sight", "stay": "hotel", "other": "other"}
+               "worship": "worship_other", "park": "park", "sight": "sight", "stay": "hotel", "fun": "fun_other", "other": "other"}
 
 # ---------- 屬性代碼（第 9 欄，逗號分隔） ----------
 ATTRS = {
@@ -98,8 +103,15 @@ ATTRS = {
     "si": "有室內座位（OSM 標註）", "sn": "沒有室內座位（OSM 標註）", "so": "有戶外座位（OSM 標註）",
     "h24": "24 小時（OSM 標註）", "vg": "素食（OSM 標註或名稱）", "br": "連鎖品牌（OSM 標註）",
     "tw": "台式", "cn": "中式", "hk": "港式", "jp": "日式", "kr": "韓式", "sea": "東南亞", "in": "印度", "west": "西式", "us": "美式",
-    "c~": "料理別是依名稱推測",
+    "c~": "料理別是依名稱推測", "x?": "分類存疑：名稱和原本的類型標註不一致（例：標成餐廳但名稱是補習班），以名稱為準",
+    # 停車（OSM 標籤或政府資料；沒標＝未知，不寫）
+    "ps": "平面停車（OSM 標註）", "pu": "地下停車（OSM 標註）", "pm": "立體停車（OSM 標註）", "pr": "路邊停車（標註）",
+    "fee": "收費（標註）", "free": "免費（標註）",
+    "apub": "公眾可停（OSM 標註）", "apri": "私人、不對外（OSM 標註）", "acus": "限顧客（OSM 標註）",
+    "cov": "有遮蔽（OSM 標註）", "gov": "公有（政府資料）",
 }
+PARK_CLS = ("carpark", "roadside", "motopark")
+ATTR_NOTE = "動態代碼：n<數字>＝車位數（OSM capacity 或政府資料的總車位數）。"
 CUISINES = ["tw", "cn", "hk", "jp", "kr", "sea", "in", "west", "us"]
 
 # ---------- 情境：(id, 名稱, 圖示, 群組, 小類, 需要任一屬性, 排除屬性, 說明) ----------
@@ -131,7 +143,7 @@ SCENARIOS = [
     ("errand", "寄件取件、繳費", "📦", "生活", _CONV + ["post", "parcel"], [], [], ""),
     ("cash", "領錢", "💵", "生活", ["atm", "bank", "post"] + _CONV, [], [], "超商多半有 ATM（推測）。"),
     ("gov", "洽公", "🏛️", "生活", ["office", "police", "court", "post", "community"], [], [], ""),
-    ("park_car", "找停車位", "🅿️", "交通", ["carpark", "motopark"], [], [], ""),
+    ("park_car", "找停車位", "🅿️", "交通", ["carpark", "roadside", "motopark"], [], [], "OSM 很少標路邊停車格；桃園的路邊格、公有停車場另由市府資料補（只有總車位數，不是即時空位）。"),
     ("refuel", "加油、充電", "⛽", "交通", ["gas", "ev"], [], [], ""),
     ("ride", "搭車", "🚉", "交通", ["train", "hsr", "mrt", "terminal", "ubike"], [], [], "公車站牌很多，要看請到分類打開。"),
     ("carcare", "保養洗車", "🔧", "交通", ["carrepair", "motoshop", "wash"], [], [], ""),
@@ -153,6 +165,12 @@ def _rx(s):
 # 強關鍵字：名稱寫明了就以名稱為準（例：日式吃到飽 → 吃到飽）
 STRONG = [
     ("stirfry", _rx(r"茶餐廳|港式飲茶|飲茶樓")),
+    ("mutton", _rx(r"羊肉")),
+    ("ginger", _rx(r"麻油雞|薑母鴨|燒酒雞")),
+    ("geng", _rx(r"羹")),
+    ("soup", _rx(r"豬血湯|酸辣湯|四神湯|藥燉排骨|排骨湯|魚丸湯|貢丸湯|下水湯|湯品")),
+    ("zongzi", _rx(r"粽")),
+    ("trotter", _rx(r"豬腳")),
     ("buffet", _rx(r"吃到飽|buffet|饗食天堂|饗饗|旭集|欣葉自助|漢來海港|島語")),
     ("fried", _rx(r"鹹酥雞|鹽酥雞|雞排|炸物|炸雞(?!.*(肯德基|麥當勞))|甘梅薯|炸彈蔥油餅")),
     ("oldsnack", _rx(r"雙胞胎|甜甜圈|雞蛋糕|地瓜球|車輪餅|紅豆餅|麻花捲|芝麻球|鯛魚燒|QQ球|donut|mister ?donut|多拿滋")),
@@ -176,7 +194,7 @@ WEAK = [
     ("bakery", _rx(r"麵包|烘焙|吐司|貝果|bakery|bread")),
     ("dumpling", _rx(r"水餃|餃子|鍋貼|八方雲集|四海遊龍|包子|小籠包|湯包|饅頭")),
     ("noodle", _rx(r"麵(?!包)|米粉|粄條|粿仔條|粿條|冬粉|ramen|拉麵|烏龍|河粉")),
-    ("hotpot", _rx(r"火鍋|鍋物|涮涮|麻辣鍋|薑母鴨|羊肉爐|石頭鍋|臭臭鍋|小火鍋|鴛鴦鍋|海底撈|築間|石二鍋|老四川|錢都|鍋$")),
+    ("hotpot", _rx(r"火鍋|鍋物|涮涮|麻辣鍋|石頭鍋|臭臭鍋|小火鍋|鴛鴦鍋|海底撈|築間|石二鍋|老四川|錢都|鍋$")),
     ("bbq", _rx(r"燒肉|燒烤|烤肉|串燒|鐵板燒|碳烤|炭烤|烤鴨|燒臘")),
     ("steak", _rx(r"牛排|西餐|義式|義大利|排餐|bistro|法式|王品|陶板屋|西堤|貴族世家|我家牛排|孫東寶")),
     ("seafood", _rx(r"海鮮|海產|活蝦|魚市|蝦")),
@@ -198,7 +216,7 @@ CUISINE_NAME = [
     ("west", _rx(r"義式|義大利|披薩|pizza|牛排|西餐|法式|早午餐|brunch|bistro|義麵|pasta")),
     ("us", _rx(r"美式|漢堡|麥當勞|肯德基|炸雞|burger|kfc|墨西哥")),
     ("cn", _rx(r"川菜|湘菜|江浙|上海|北方|東北|酸菜魚|麻辣|粵菜|川味|水餃|小籠包")),
-    ("tw", _rx(r"台式|台菜|古早味|小吃|滷肉飯|魯肉飯|麵線|牛肉麵|陽春麵|乾麵|米粉|粄條|鍋燒|肉圓|擔仔|切仔|鹹酥雞|雞排|便當|自助餐")),
+    ("tw", _rx(r"台式|台菜|古早味|小吃|滷肉飯|魯肉飯|麵線|牛肉麵|陽春麵|乾麵|米粉|粄條|鍋燒|肉圓|擔仔|切仔|鹹酥雞|雞排|便當|自助餐|羹|粽|豬腳|豬血湯|麻油雞|薑母鴨|羊肉")),
 ]
 # OSM cuisine 值 → 小類（只用很明確的）
 CUISINE_CLS = {
@@ -251,7 +269,16 @@ KIND_CLS = {
     "electronics": "elec", "computer": "elec", "hardware": "home", "doityourself": "home", "furniture": "home", "houseware": "home",
     "interior_decoration": "home", "kitchen": "home", "bed": "home", "paint": "home", "books": "books", "stationery": "books",
     "pet": "pet", "sports": "sports", "outdoor": "sports", "bicycle": "sports", "variety_store": "variety", "cosmetics": "variety",
+    "karaoke_box": "ktv", "nightclub": "fun_other", "amusement_arcade": "fun_other", "escape_game": "fun_other", "bowling_alley": "fun_other",
 }
+# 名稱（或 OSM brand）明確時，蓋過錯的類型標註：例 amenity=restaurant 的好樂迪、食藥署登記成餐飲場所的補習班、肉鬆行
+#   (小類, 名稱關鍵字)；改到的大類和原本標註不同時，屬性加「x?」＝分類存疑（卡片會標出來，不偷偷改）
+NAME_FORCE = [
+    ("ktv", _rx(r"好樂迪|錢櫃|星聚點|KTV|卡拉 ?OK|練歌|歡唱")),
+    ("lang", _rx(r"吉得堡|kid ?castle|何嘉仁|長頸鹿美語|佳音英語|喬登美語|科見美語|地球村美日語|hess|吉的堡")),
+    ("cram", _rx(r"補習班|文理|升學|家教班|安親")),
+    ("gift", _rx(r"肉鬆|肉脯|肉乾|食品行$")),
+]
 BUS_NAME = _rx(r"客運|轉運|巴士|公車|bus")
 RAIL_NAME = _rx(r"火車|臺鐵|台鐵|車站$|高鐵|捷運|機場")
 NAME_NONFOOD = {   # 中類 → [(小類, 名稱關鍵字)]：類型分不清時用名稱（推測）
@@ -325,7 +352,7 @@ def cuisine_attr(tags, name, cls):
     for a, rx in CUISINE_NAME:
         if rx.search(name):
             return a, True
-    if cls in ("bento", "casual", "fried", "oldsnack", "savory", "breakfast"):
+    if cls in ("bento", "casual", "fried", "oldsnack", "savory", "breakfast", "mutton", "ginger", "geng", "soup", "zongzi", "trotter"):
         return "tw", True
     if cls == "stirfry":
         return "cn", True
@@ -363,6 +390,8 @@ def attrs_of(tags, cls, name, guessed):
         out.append("vg")
     if tags.get("brand") or tags.get("brand:wikidata"):
         out.append("br")
+    if cls in PARK_CLS:
+        out += park_attrs(tags, cls)
     if cls in FOOD_CLS and cls not in ("tea", "juice", "drink_other", "coffee", "teahouse", "bakery", "cake", "icecream", "gift", "confectionery", "bar"):
         a, inferred = cuisine_attr(tags, name, cls)
         if a:
@@ -372,11 +401,57 @@ def attrs_of(tags, cls, name, guessed):
     return ",".join(out)
 
 
+def park_attrs(tags, cls):
+    """停車場的 OSM 標籤 → 屬性代碼（沒標的不寫＝未知）。"""
+    out = []
+    p = str(tags.get("parking") or "").lower()
+    out += {"surface": ["ps"], "underground": ["pu"], "multi-storey": ["pm"], "rooftop": ["pm"], "street_side": ["pr"], "lane": ["pr"], "on_street": ["pr"]}.get(p, [])
+    if cls == "roadside" and "pr" not in out:
+        out.append("pr")
+    f = str(tags.get("fee") or "").lower()
+    if f in ("yes", "收費") or f.startswith(("yes;", "ntd", "twd")) or re.match(r"^\d", f):
+        out.append("fee")
+    elif f in ("no", "免費", "free"):
+        out.append("free")
+    a = str(tags.get("access") or "").lower()
+    out += {"yes": ["apub"], "public": ["apub"], "permissive": ["apub"], "private": ["apri"], "no": ["apri"], "customers": ["acus"], "destination": ["acus"]}.get(a, [])
+    if str(tags.get("covered") or "").lower() == "yes" and "pu" not in out and "pm" not in out:
+        out.append("cov")
+    if str(tags.get("operator:type") or tags.get("ownership") or "").lower() in ("public", "government", "municipal"):
+        out.append("gov")
+    m = re.match(r"^\s*(\d{1,5})\s*$", str(tags.get("capacity") or ""))
+    if m and int(m.group(1)) > 0:
+        out.append("n" + str(int(m.group(1))))
+    return out   # 汽車／機車看小類（carpark、roadside＝汽車；motopark＝機車）
+
+
+FOOD_KIND_SUBS = set(FOOD_SUBS)
+
+
+def sub_cat(sub):
+    """中類 → 大類（只分 food／其他，判斷「分類存疑」用）。"""
+    return "food" if sub in FOOD_KIND_SUBS else "nonfood"
+
+
 def fine(sub, kind, name, tags=None):
     """中類（poi.classify 的結果）＋類型＋名稱（＋OSM 標籤）→ (小類, 屬性)。小類的上層可能和傳入的中類不同（餐飲之間），呼叫端要用小類對齊中類。"""
     name = str(name or "")
     tags = tags or {}
     guessed = False
+    force = next((c for c, rx in NAME_FORCE if rx.search(name) or (tags.get("brand") and rx.search(str(tags["brand"])))), None)
+    if force:
+        # 原本的標註指向哪個中類：類型對得到小類就用那個，餐廳類型＝餐飲，其他用傳入的中類
+        if kind in KIND_CLS:
+            base = CLS_INFO[KIND_CLS[kind]][3]
+        elif kind in ("restaurant", "fast_food", "food_court", "cafe") or sub in FOOD_KIND_SUBS:
+            base = "meal"
+        else:
+            base = sub
+        conflict = bool(base) and base not in ("other", "shop") and sub_cat(base) != sub_cat(CLS_INFO[force][3])
+        attr = attrs_of(tags, force, name, True)
+        if conflict:
+            attr = ",".join([x for x in attr.split(",") if x] + ["x?"])
+        return force, attr
     if (sub in FOOD_SUBS or sub in ("food", "drink")) and NOT_FOOD.search(name):
         cls, guessed = "shop_other", True   # 檳榔攤常被標成 deli／fast_food
     elif sub in FOOD_SUBS or sub in ("food", "drink"):
@@ -388,6 +463,10 @@ def fine(sub, kind, name, tags=None):
             cls = "church"
         elif sub == "worship" and rel in ("taoist", "buddhist", "chinese_folk", "confucian") and kind != "wayside_shrine":
             cls = "temple"
+        elif sub == "parking" and str(tags.get("parking") or "").lower() in ("street_side", "lane", "on_street"):
+            cls = "roadside"
+        elif sub == "parking" and str(tags.get("motorcycle") or "").lower() in ("designated", "only") and str(tags.get("motorcar") or "").lower() in ("no", ""):
+            cls = "motopark" if str(tags.get("motorcar") or "").lower() == "no" else None
         elif sub == "rail" and BUS_NAME.search(name) and not RAIL_NAME.search(name):   # 客運站常被標成 station
             cls, guessed = "terminal", True
         elif sub == "clinic" and str(tags.get("healthcare:speciality") or "").startswith(("traditional_chinese", "acupuncture")):
@@ -426,8 +505,8 @@ MODES = [
     ("all", "看這一區", "🧭", "這一帶有什麼：各大類數量與最近的點", None, [
         ("超商", _CONV, False), ("超市市場", ["supermarket", "hyper", "trad", "mall"], False), ("吃飯", _EAT, False), ("車站", ["train", "hsr", "mrt"], False),
         ("公車", ["stop", "terminal"], False), ("停車場", ["carpark"], False), ("診所", ["general", "dental", "tcm"], False), ("學校", _SCHOOL, False)]),
-    ("visit", "業務跑點", "💼", "停車、超商、吃飯、咖啡、廁所、ATM：跑客戶時最常找的", _CONV + _EAT + ["coffee", "teahouse", "tea", "carpark", "motopark", "gas", "toilet", "atm", "bank", "post"], [
-        ("停車場", ["carpark"], False), ("機車停車", ["motopark"], False), ("超商", _CONV, False), ("吃飯", _EAT, False),
+    ("visit", "業務跑點", "💼", "停車、超商、吃飯、咖啡、廁所、ATM：跑客戶時最常找的", _CONV + _EAT + ["coffee", "teahouse", "tea", "carpark", "motopark", "gas", "toilet", "atm", "bank", "post", "roadside"], [
+        ("停車場", ["carpark"], False), ("路邊停車格", ["roadside"], False), ("機車停車", ["motopark"], False), ("超商", _CONV, False), ("吃飯", _EAT, False),
         ("咖啡（可坐）", ["coffee", "teahouse"], False), ("廁所", ["toilet"], False), ("ATM／銀行", ["atm", "bank"], False), ("加油站", ["gas"], False)]),
     ("home", "買房看環境", "🏡", "學校、市場、公園、交通、醫療、家電家具：買方看生活圈", _SCHOOL + _MARKET + _PARK + _CONV + ["train", "hsr", "mrt", "terminal", "stop", "hospital", "general", "dental", "pharmacy", "drugstore",
         "elec", "home", "bank", "post", "police", "library", "office", "temple", "shrine", "funeral", "gas", "carpark"], [
@@ -494,6 +573,45 @@ BRANDS = [
     ("daiso", "大創", "大創", "#e4007f", "#ffffff", r"大創|DAISO"),
 ]
 
+# 品牌的 Wikidata ID 與官網（2026-12-19 從 OSM brand:wikidata 統計、Wikidata P856 取台灣站；同一 ID 在 OSM 出現 ≥3 次才收）
+#   「官方品牌」徽章只在點的 brand:wikidata 和這裡相同時顯示；店名像但沒有 ID 的不顯示徽章。
+#   沒有台灣官網的（摩斯→日本站、IKEA→美國站、大創→韓國 AsungDaiso）不放官網，避免導錯站。
+BRAND_META = {
+    "7eleven": ("Q259340", "https://www.7-11.com.tw/"), "family": ("Q10891564", "https://www.family.com.tw/"),
+    "hilife": ("Q11326216", "https://www.hilife.com.tw/"), "okmart": ("Q10851968", "https://www.okmart.com.tw/"),
+    "pxmart": ("Q7262792", "https://www.pxmart.com.tw/"), "carrefour": ("Q2689639|Q3117359", ""), "costco": ("Q715583", "https://www.costco.com.tw/"),
+    "simplemart": ("Q15914017", "https://www.simplemart.com.tw/"), "poya": ("Q15927734", "https://www.poya.com.tw/"),
+    "watsons": ("Q7974785", "https://www.watsons.com.tw/"), "cosmed": ("Q11063876", "https://www.cosmed.com.tw/"),
+    "greattree": ("Q108167767", "https://www.greattree.com.tw/"), "starbucks": ("Q37158", "https://www.starbucks.com.tw/"),
+    "louisa": ("Q96390921", "https://www.louisacoffee.com.tw/"), "85c": ("Q4644852", "https://www.85cafe.com/"),
+    "mcd": ("Q38076", "https://www.mcdonalds.com.tw/"), "kfc": ("Q524757", "https://www.kfcclub.com.tw/"), "mos": ("Q1204169", ""),
+    "burgerking": ("Q177054", "https://www.burgerking.com.tw/"), "pizzahut": ("Q191615", "https://www.pizzahut.com.tw/"),
+    "dominos": ("Q839466", "https://www.dominos.com.tw/"), "bafang": ("Q28417381", "https://www.8way.com.tw/"),
+    "50lan": ("Q106926258", ""), "chingshin": ("Q10391229", "https://www.chingshin.tw/"), "milksha": ("Q67934215", "https://www.milkshoptea.com/"),
+    "coco": ("Q65084369", "https://www.coco-tea.com/"), "kebuke": ("Q45572389", "https://kebuke.com/"), "wushiland": ("Q126455337", "https://www.wootea.com/"),
+    "sushiro": ("Q11257037", "https://www.sushiro.com.tw/"), "kura": ("Q6445491", ""), "cpc": ("Q698024", "https://www.cpc.com.tw/"),
+    "fpcc": ("Q1437742", "https://www.fpcc.com.tw/"), "post": ("Q709259|Q4375439", "https://www.post.gov.tw/"), "ikea": ("Q54078", ""),
+    "tsannkuen": ("Q11569285", "https://www.tk3c.com/"), "elifemall": ("Q10891540", "https://www.elifemall.com.tw/"), "uniqlo": ("Q26070", ""),
+}
+BRAND_NOTE_OFFICIAL = "「官方品牌」＝這個點在 OpenStreetMap 標了該連鎖的 Wikidata 品牌 ID；只代表是該連鎖的門市，不是店家或品牌方的認證。"
+
+# 分享用的單一目的（map.html?for=parking&obj=…&lat=…&lon=…）：只顯示這些小類，最近的先列
+#   (id, 名稱, 圖示, 別名（網址 for= 也收中文）, 小類, 篩選 [(標籤, 小類)]，說明)
+FOCUS = [
+    ("parking", "停車", "🅿️", ["車位", "停車", "停車位", "停車場", "park"], ["carpark", "roadside", "motopark"],
+     [("汽車", ["carpark", "roadside"]), ("機車", ["motopark"])],
+     "停車場來自 OpenStreetMap 與桃園市政府「停車率（路外、路邊）」開放資料；市府資料只有總車位數，不是即時空位。OSM 很少標路邊停車格，沒列出≠沒有。收費、開放時間沒標＝未知。"),
+    ("school", "學校", "🏫", ["學校", "學區"], _SCHOOL, [("幼兒園", ["kinder"]), ("國小", ["primary"]), ("國中", ["junior"]), ("高中職", ["senior"])],
+     "學區要以教育局公告為準；這裡只有直線距離。"),
+    ("market", "買菜", "🛒", ["市場", "買菜", "超市"], _MARKET, [("傳統市場", ["trad", "fresh"]), ("超市量販", ["supermarket", "hyper", "mall"])], ""),
+    ("park", "公園運動", "🌳", ["公園", "運動"], _PARK, [], ""),
+    ("transit", "交通", "🚉", ["交通", "車站", "公車"], ["train", "hsr", "mrt", "terminal", "stop"], [("火車高鐵捷運", ["train", "hsr", "mrt"]), ("公車", ["terminal", "stop"])], ""),
+    ("medical", "醫療", "🏥", ["醫療", "看病", "醫院", "診所"], ["hospital", "general", "dental", "tcm", "pharmacy"], [("醫院", ["hospital"]), ("診所", ["general", "dental", "tcm"]), ("藥局", ["pharmacy"])], ""),
+    ("conv", "超商", "🏪", ["超商", "便利商店"], _CONV, [], ""),
+    ("eat", "吃飯", "🍛", ["吃飯", "餐廳"], _EAT, [], ""),
+]
+
+
 def taxonomy_doc(cat_names, subs):
     """給 index.json 的 taxonomy 區塊（兩張地圖共用同一份定義）。subs：poi.SUBS。"""
     return {
@@ -504,9 +622,14 @@ def taxonomy_doc(cat_names, subs):
         "subs": [{"id": s[0], "cat": s[4], "cls": CLS_OF_SUB.get(s[0], []), "default": DEFAULT_CLS.get(s[0])} for s in subs],
         "cls": [{"id": c[0], "name": c[1], "icon": c[2], "sub": c[3]} for c in CLS],
         "attrs": ATTRS,
+        "attr_note": ATTR_NOTE,
+        "focus": [{"id": f[0], "name": f[1], "icon": f[2], "alias": f[3], "cls": f[4], "filters": [{"label": x[0], "cls": x[1]} for x in f[5]], "note": f[6]} for f in FOCUS],
         "cuisines": CUISINES,
         "modes": [{"id": m[0], "name": m[1], "icon": m[2], "note": m[3], "cls": m[4], "key": [{"label": k[0], "cls": k[1], "care": k[2]} for k in m[5]]} for m in MODES],
-        "brands": [{"id": b[0], "name": b[1], "short": b[2], "bg": b[3], "fg": b[4], "rx": b[5]} for b in BRANDS],
+        "brands": [dict({"id": b[0], "name": b[1], "short": b[2], "bg": b[3], "fg": b[4], "rx": b[5]},
+                        **({"qid": BRAND_META[b[0]][0]} if b[0] in BRAND_META else {}),
+                        **({"site": BRAND_META[b[0]][1]} if BRAND_META.get(b[0], ("", ""))[1] else {})) for b in BRANDS],
+        "brand_official_note": BRAND_NOTE_OFFICIAL,
         "brand_note": "品牌徽章＝品牌色底＋簡稱文字，只用來辨識店家；不是官方標誌，也沒有使用商標圖檔。",
         "scenarios": [{"id": s[0], "name": s[1], "icon": s[2], "group": s[3], "cls": s[4], "any": s[5], "none": s[6], "note": s[7]} for s in SCENARIOS],
         "rules": "標註＝依 OSM 標籤；屬性有「~」＝分類依名稱推測、「c~」＝料理別依名稱推測。外帶、座位、24 小時、素食只在 OSM 有標時記錄，沒標＝未知，不可當成沒有。"

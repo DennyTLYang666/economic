@@ -97,6 +97,7 @@ SUBS = [
     ("sight", "景點文化", "📸", "#ab47bc", "culture", ["attraction", "museum", "viewpoint", "gallery", "artwork", "arts_centre", "theatre", "cinema",
                                                      "monument", "memorial", "archaeological_site", "ruins", "castle", "camp_site", "picnic_site", "zoo", "theme_park"]),
     ("stay", "住宿", "🏨", "#7e57c2", "culture", ["hotel", "hostel", "guest_house", "motel", "apartment"]),
+    ("fun", "娛樂唱歌", "🎤", "#c2185b", "culture", ["karaoke_box", "nightclub", "amusement_arcade", "escape_game", "bowling_alley"]),
     ("car", "汽機車", "🔧", "#546e7a", "other", ["car_repair", "car", "motorcycle", "car_wash", "tyres", "car_parts", "motorcycle_repair", "car_rental", "taxi"]),
     ("service", "生活服務", "🧺", "#607d8b", "other", ["laundry", "dry_cleaning", "hairdresser", "beauty", "massage", "parcel_locker", "courier", "veterinary",
                                                      "telecommunication", "mobile_phone", "optician", "lottery", "funeral_directors", "copyshop", "photo", "tailor",
@@ -120,7 +121,7 @@ KIND_KEYS = ["amenity", "healthcare", "shop", "office", "railway", "public_trans
 AMENITY_EXCLUDE = ("bench|waste_basket|bicycle_parking|parking_space|vending_machine|shelter|"
                    "drinking_water|post_box|recycling|waste_disposal|telephone|fountain|clock|grit_bin|hunting_stand")
 # 查詢內容改了就加 1：舊版查詢抓的格子會排在「沒抓過」之後慢慢重抓（index tiles[k].q）
-QUERY_VER = 3   # 3：2026-12-19 加小類與屬性（要 OSM 標籤；沒有原始標籤的格子會排隊重抓）
+QUERY_VER = 4   # 3：2026-12-19 加小類與屬性；4：同日晚 停車細節、娛樂、官網／品牌 Wikidata（要 OSM 標籤，舊格子排隊重抓）
 
 LICENSE_MD = """# 地圖機能資料（data/site/poi/）授權說明
 
@@ -131,6 +132,7 @@ LICENSE_MD = """# 地圖機能資料（data/site/poi/）授權說明
   - 你可以自由使用、分享、改作；公開使用時須標示「© OpenStreetMap contributors」。
   - 若公開散布改作後的資料庫，須同樣以 ODbL 提供。
 - 每筆格式：`[緯度, 經度, 名稱, 大類, 類型, 中類, 來源, 小類, 屬性]`（來源空字串＝OSM；小類、情境定義在 `index.json` 的 `taxonomy`；屬性有「~」＝分類依名稱推測，外帶、座位等沒標＝未知）；大類 food 餐飲、daily 日常、transit 交通、health 醫療、culture 文化、other 其他；細分類（超商、停車場、診所牙醫…）的名稱、圖示、顏色在 `index.json` 的 `subs`；類型是 OSM 的標籤值（例如 convenience、bus_stop）。停車場、加油、廁所、ATM 等沒有名稱也收，名稱留空。
+- 第 10 欄（有才有）：`{"w": 店家網站（OSM website／contact:website）, "q": 品牌 Wikidata ID（OSM brand:wikidata）}`；地圖卡的「官方品牌」只在 q 和 `taxonomy.brands[].qid` 相同時顯示，品牌官網取自 Wikidata P856。
 - **餐飲補充**（第 7 欄有值的列）：OSM 沒收錄的在地餐飲，來自政府開放資料，依「政府資料開放授權條款－第 1 版」（https://data.gov.tw/license）使用，已和 OSM 去重（同名或名稱相近、距離近＝同一家，只顯示 OSM 那筆）：
   - `tour`：交通部觀光署 觀光資訊資料庫（餐飲）。
   - `fda`：衛生福利部食品藥物管理署 食品業者登錄資料集（餐飲場所）；地址以桃園市門牌位置坐標轉座標，只收比對到門牌的。**名稱是登記名稱，可能和招牌不同**。
@@ -235,7 +237,7 @@ def build_query(s, w, n, e, timeout):
         '["office"~"government|post_office|courier|telecommunication"]',
         '["tourism"]["tourism"!~"information"]',
         '["historic"]',
-        '["leisure"~"park|garden|playground|fitness_centre|sports_centre|stadium|swimming_pool"]',
+        '["leisure"~"park|garden|playground|fitness_centre|sports_centre|stadium|swimming_pool|amusement_arcade|bowling_alley|escape_game"]',
         '["highway"="bus_stop"]',
         '["railway"~"station|halt|tram_stop|subway_entrance"]',
         '["public_transport"="station"]',
@@ -272,7 +274,29 @@ def to_poi(el):
     cat, sub, kind = classify(t)
     if not name and sub not in UNNAMED_OK:
         return None
-    return make_row(lat, lon, name[:80], kind, sub, "", t)
+    row = make_row(lat, lon, name[:80], kind, sub, "", t)
+    ex = link_info(t)
+    return row + [ex] if ex else row
+
+
+URL_OK = re.compile(r"^https?://[^\s<>\"']{3,200}$", re.I)
+QID_OK = re.compile(r"^Q\d{1,10}$")
+
+
+def link_info(t):
+    """第 10 欄（有才放）：{"w": 官網（OSM website／contact:website，只收 http(s)）, "q": brand:wikidata}。"""
+    out = {}
+    for k in ("website", "contact:website", "url"):
+        v = str(t.get(k) or "").strip().split(";")[0].strip()
+        if v and not v.lower().startswith(("http://", "https://")) and re.match(r"^[\w.-]+\.[a-z]{2,}(/|$)", v, re.I):
+            v = "https://" + v
+        if URL_OK.match(v):
+            out["w"] = v
+            break
+    q = str(t.get("brand:wikidata") or "").strip()
+    if QID_OK.match(q):
+        out["q"] = q
+    return out
 
 
 def make_row(lat, lon, name, kind, sub, src="", tags=None):
@@ -317,7 +341,9 @@ def tile_pois(cfg, key, elements):
 
 # ---------- 補充來源（OSM 沒收錄的在地美食等；pipeline/food.py 產生 data/series/poi_extra.json） ----------
 EXTRA_FILE = "poi_extra.json"
-EXTRA_SRC = {"tour": "交通部觀光署 觀光資訊資料庫（餐飲）", "fda": "衛福部食藥署 食品業者登錄（餐飲場所）", "manual": "手動補充"}
+EXTRA_FILES = (EXTRA_FILE, "parking_extra.json")   # 補充點來源檔（food.py、parking.py 各寫一份；併進格子時合在一起）
+EXTRA_SRC = {"tour": "交通部觀光署 觀光資訊資料庫（餐飲）", "fda": "衛福部食藥署 食品業者登錄（餐飲場所）", "manual": "手動補充",
+             "tyc": "桃園市政府 停車率（路外、路邊）開放資料"}
 _NAME_DROP = re.compile(r"(股份)?有限公司|企業社|商行|小吃店|小吃部|小吃|餐廳|餐館|餐飲|美食|專賣店|分店|門市|總店|本店|[店館]$|[\s()（）\-－_·・.,，'’!！&＆]")
 
 
@@ -373,6 +399,9 @@ def dedupe(base, extra, limit_m=80):
     CHAIN_M 公尺內 base 有餐飲、超商、超市的點就去掉。回傳留下的 extra（只留前 9 欄）。"""
     g, out = _grid(base), []
     for r in extra:
+        if len(r) > 6 and r[6] == "tyc":   # 政府停車資料：和 OSM 停車場的重複已在 prefer_gov_parking 處理；路名不可拿去和店名比
+            out.append(r[:CHAIN_COL])
+            continue
         a, b = int(r[0] * 1000), int(r[1] * 1000)
         near = [x for i in range(-5, 6) for j in range(-5, 6) for x in g.get((a + i, b + j), ())]   # ±約 500 m（STRONG_M）
         chain = len(r) > CHAIN_COL and r[CHAIN_COL]
@@ -387,10 +416,17 @@ def series_dir(site_dir):
     return Path(site_dir).parent / "series"
 
 
+RECLASS_SRC = ("tour", "fda", "manual")   # 只有名稱的補充來源：每次讀都用最新的名稱規則重分類
+
+
 def norm_extra(r):
     """補充點統一成 9 欄（＋連鎖旗標）；舊版（7、8 欄：第 8 欄是連鎖旗標）依名稱補小類。"""
-    if len(r) >= 9 and r[7] in poi_tax.CLS_INFO:
+    if len(r) >= 9 and r[7] in poi_tax.CLS_INFO and r[6] not in RECLASS_SRC:
         return r
+    if len(r) >= 9 and r[6] in RECLASS_SRC:
+        kind = r[4] if r[4] in ("restaurant", "beverages") else "restaurant"
+        chain = r[CHAIN_COL] if len(r) > CHAIN_COL else 0
+        return make_row(r[0], r[1], r[2], kind, sub_of_kind(kind), r[6]) + ([1] if chain else [])
     chain = r[7] if len(r) == 8 else 0
     hint = "beverages" if (len(r) > 5 and r[5] == "drink") else (r[4] if len(r) > 4 else "restaurant")
     row = make_row(r[0], r[1], r[2], hint, sub_of_kind(hint), r[6] if len(r) > 6 else "manual")
@@ -398,19 +434,49 @@ def norm_extra(r):
 
 
 def load_extras(site_dir):
-    """{格子: [[lat, lon, name, cat, kind, sub, src, cls, attr, (chain)], ...]}；沒有檔案＝{}。"""
-    try:
-        doc = json.loads((series_dir(site_dir) / EXTRA_FILE).read_text(encoding="utf-8"))
-        tiles = doc.get("tiles") or {} if isinstance(doc, dict) else {}
-        return {k: [norm_extra(r) for r in v] for k, v in tiles.items()}
-    except (OSError, ValueError):
-        return {}
+    """{格子: [[lat, lon, name, cat, kind, sub, src, cls, attr, (chain)], ...]}（EXTRA_FILES 合在一起）；沒有檔案＝{}。"""
+    out = {}
+    for fn in EXTRA_FILES:
+        try:
+            doc = json.loads((series_dir(site_dir) / fn).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        tiles = (doc.get("tiles") or {}) if isinstance(doc, dict) else {}
+        for k, v in tiles.items():
+            out.setdefault(k, []).extend(norm_extra(r) for r in v)
+    return out
+
+
+PARK_SAME_M = 40   # 政府停車場和 OSM 沒名稱的停車場：這麼近就當同一個
+
+
+def prefer_gov_parking(osm_rows, extra):
+    """政府停車資料（來源 tyc）和 OSM 停車場重複時，留政府的（有總車位數），OSM 的型式、收費、開放等標註併進去。
+    同一個＝名稱相近（same_place，80 m），或 OSM 那筆沒名稱、40 m 內。只比停車類。回傳 (留下的 OSM, 補充點)。"""
+    gov = [r for r in extra if len(r) > 7 and r[6] == "tyc" and r[7] in poi_tax.PARK_CLS]
+    if not gov:
+        return osm_rows, extra
+    gov = [list(r) for r in gov]
+    keep = []
+    for o in osm_rows:
+        if len(o) > 7 and o[7] in poi_tax.PARK_CLS:
+            hit = next((g for g in gov if (g[7] == "motopark") == (o[7] == "motopark") and
+                        (same_place(g, o, 80) or (not str(o[2] or "").strip() and _dist2(g, o) <= PARK_SAME_M * PARK_SAME_M))), None)
+            if hit:
+                have = set(str(hit[8]).split(",")) - {""}
+                add = [a for a in str(o[8] if len(o) > 8 else "").split(",") if a and a not in have and a != "~" and not (a.startswith("n") and any(h.startswith("n") for h in have))]
+                hit[8] = ",".join(list(str(hit[8]).split(",")) + add).strip(",")
+                continue
+        keep.append(o)
+    others = [r for r in extra if not (len(r) > 7 and r[6] == "tyc" and r[7] in poi_tax.PARK_CLS)]
+    return keep, gov + others
 
 
 def put_tile(d, key, osm_rows, extras, limit_m=80):
     """寫一格：OSM 的點＋這格的補充點（和 OSM 重複的不放）。回傳 index 的部分欄位 {n, x}。"""
     osm_rows = [r for r in osm_rows if not (len(r) > 6 and r[6])]   # 第 7 欄有值＝補充點（重做時換新的）
-    add = dedupe(osm_rows, (extras or {}).get(key) or [], limit_m)
+    osm_rows, ex = prefer_gov_parking(osm_rows, (extras or {}).get(key) or [])
+    add = dedupe(osm_rows, ex, limit_m)
     rows = osm_rows + add
     rows.sort(key=lambda p: (p[0], p[1], p[2]))
     write_tile(d, key, rows)
@@ -573,6 +639,7 @@ def write_index(d, cfg, tiles, now):
         "tiles": {k: tiles[k] for k in sorted(tiles, key=split_key)},
         "summary": summary(cfg, tiles, now),
     }
+    doc["extra_sources"] = extra_sources(d)   # 補充來源的名稱與更新日（卡片要標來源與日期）
     nn, scc = write_names(d, cfg, tiles, now)
     doc["search"] = {"file": "names.json", "n": nn, "note": "店名搜尋索引（全區，第一次搜尋才載入）"}
     doc["scen_counts"] = scc   # 每個情境全區符合幾個點：太少的情境地圖上標「資料少」
@@ -581,6 +648,24 @@ def write_index(d, cfg, tiles, now):
     if not lic.exists() or lic.read_text(encoding="utf-8") != LICENSE_MD:
         atomic_write(lic, LICENSE_MD)
     return doc
+
+
+def extra_sources(d):
+    """{來源代碼: {name, updated}}：從 data/series 的補充檔讀更新時間。"""
+    out = {}
+    for fn in EXTRA_FILES:
+        try:
+            doc = json.loads((series_dir(Path(d).parent) / fn).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        srcs = set()
+        for rows in (doc.get("tiles") or {}).values():
+            for r in rows:
+                if len(r) > 6 and r[6]:
+                    srcs.add(r[6])
+        for k in sorted(srcs):
+            out[k] = {"name": EXTRA_SRC.get(k, k), "updated": doc.get("updated")}
+    return out
 
 
 def district_centers():

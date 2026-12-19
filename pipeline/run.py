@@ -16,7 +16,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import bankfx, brokers, build, chips, events, fetch, food, funds, news, newsfeed, outlook, poi, ratesprob, weather
+from . import bankfx, brokers, build, chips, events, fetch, food, funds, news, newsfeed, outlook, parking, poi, ratesprob, weather
 from .common import ROOT, TZ, SourceError, atomic_write, load_series, merge_bars, save_series, write_pair
 
 MIN_OK_RATIO = 0.5  # 報價成功的標的低於這個比例，視為整體失敗，不更新網站
@@ -135,8 +135,11 @@ def main(argv=None):
     fcfg = food.load_cfg(read_json(root / "config" / "poi_extra.json"))
     plan_food = (not args.offline and args.food != "no" and fcfg["enabled"] is not False and bool(pcfg["regions"])
                  and (args.food == "yes" or (args.mode == "daily" and food.due(fcfg, root, now))))
+    kcfg = parking.load_cfg(read_json(root / "config" / "parking.json"))
+    plan_park = (not args.offline and args.food != "no" and kcfg["enabled"] is not False and bool(pcfg["regions"])
+                 and (args.food == "yes" or (args.mode == "daily" and parking.due(kcfg, root, now))))
     prog = Progress(2 + (0 if args.offline else 6) + (1 if full else 0) + int(plan_funds) + 2 * int(plan_news) + int(plan_brokers) + int(plan_weather)
-                    + int(plan_poi) + int(plan_food))
+                    + int(plan_poi) + int(plan_food) + int(plan_park))
     status, problems = {}, []
     src = {"yahoo": {"ok": 0, "fail": 0, "errors": []}, "fred": {"ok": 0, "fail": 0, "errors": []},
            "calendar": {"ok": False, "error": None, "note": None}, "news": {"ok": None, "errors": 0},
@@ -144,7 +147,8 @@ def main(argv=None):
            "brokers": {"ok": None, "error": None, "updated": (old_b or {}).get("updated")},
            "weather": {"ok": None, "error": None, "updated": (old_w or {}).get("updated")},
            "poi": {"ok": None, "error": None, "updated": (old_p or {}).get("updated"), "summary": (old_p or {}).get("summary")},
-           "poi_extra": {"ok": None, "error": None, "updated": (food.read_doc(root) or {}).get("updated")}}
+           "poi_extra": {"ok": None, "error": None, "updated": (food.read_doc(root) or {}).get("updated")},
+           "parking": {"ok": None, "error": None, "updated": (parking.read_doc(root) or {}).get("updated")}}
 
     auto_events = read_json(sdir / "calendar_cache.json") or []
     if not isinstance(auto_events, list):
@@ -376,7 +380,7 @@ def main(argv=None):
             problems.append("天氣預報：" + str(e)[:160])
 
     # ---------- 地圖機能：舊格式格子補小類（不連網；分類規則或欄位改版後，還沒重抓的格子先用類型＋店名換成新格式） ----------
-    if (plan_poi or plan_food) and old_p:
+    if (plan_poi or plan_food or plan_park) and old_p:
         try:
             n_up = poi.upgrade(pcfg, out, now)
             if n_up:
@@ -397,6 +401,18 @@ def main(argv=None):
         except (SourceError, ValueError, KeyError, TypeError, OSError) as e:
             src["poi_extra"].update(ok=False, error=str(e)[:200])
             problems.append("地圖機能補充：" + str(e)[:160])
+
+    # ---------- 停車補充點（桃園市政府開放資料；每週重抓一次，1 個請求） ----------
+    if plan_park:
+        prog.stage("停車補充（桃園市政府 停車率 路外、路邊）")
+        try:
+            kres = parking.refresh(kcfg, pcfg, root, now)
+            src["parking"].update({k: v for k, v in kres.items() if k in ("ok", "error", "updated", "count")})
+            if not kres.get("ok"):
+                problems.append("停車補充：" + str(kres.get("error"))[:160] + "（沿用舊的）")
+        except (SourceError, ValueError, KeyError, TypeError, OSError) as e:
+            src["parking"].update(ok=False, error=str(e)[:200])
+            problems.append("停車補充：" + str(e)[:160])
 
     # ---------- 地圖機能（OSM POI，給 CRM；加值資料：每格各自更新，失敗的格子保留舊檔） ----------
     if plan_poi:

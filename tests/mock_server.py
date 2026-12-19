@@ -292,6 +292,14 @@ class H(BaseHTTPRequestHandler):
             if os.environ.get("MOCK_FOOD_DOWN") in ("fda", "all"):
                 return self._send(500, b"down", "text/plain")
             return self._send(200, food_fda_zip(), "application/zip")
+        if u.path == "/parking":   # 桃園市停車率（路外、路邊）假資料；MOCK_PARKING_DOWN=1 回 500
+            if os.environ.get("MOCK_PARKING_DOWN"):
+                return self._send(500, b"down", "text/plain")
+            rows = ["類別,地區,場域名稱,經度,緯度,總車位數,剩餘車位數"]
+            for i in range(60):   # parking.refresh 少於 50 筆當異常
+                rows.append("路外停車,桃園區,測試停車場%d(桃交),%.5f,%.5f,%d,%d" % (i, 121.30 + i * 0.001, 24.99, 50 + i, i))
+            rows.append("路邊停車,桃園區,中山路(機車),121.3020,24.9940,40,3")
+            return self._send(200, ("\n".join(rows) + "\n").encode("utf-8-sig"), "text/csv; charset=utf-8")
         if u.path == "/addr/csv":
             return self._send(200, addr_csv().encode("utf-8-sig"), "text/csv; charset=utf-8")
         if u.path == "/weather":  # 天氣預報（Open-Meteo 格式，假資料）；地點幾個就回幾筆；MOCK_WEATHER_DOWN=1 回 500
@@ -465,7 +473,7 @@ def env_for(srv):
             "ECO_URL_ADDR_META": base + "/addr/meta",
             "ECO_URL_BROKER_TY": base + "/broker/ty", "ECO_URL_BROKER_MOI": base + "/broker/moi", "ECO_URL_BROKER_BRANCH": base + "/broker/branch",
             "ECO_URL_WEATHER": base + "/weather", "ECO_URL_OVERPASS": base + "/overpass", "ECO_POI_INTERVAL": "0",
-            "ECO_URL_FOOD_TOUR": base + "/food/tour", "ECO_URL_FOOD_FDA": base + "/food/fda"}
+            "ECO_URL_FOOD_TOUR": base + "/food/tour", "ECO_URL_FOOD_FDA": base + "/food/fda", "ECO_URL_PARKING_TY": base + "/parking"}
 
 
 if __name__ == "__main__":
