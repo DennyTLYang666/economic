@@ -10,6 +10,8 @@
   小楊機能地圖（獨立版，2026-12-19；原名「在地機能地圖」）
   - 資料：BASE 指的 poi/ 資料夾（index.js、t_<ix>_<iy>.js，JSONP；預設是同資料夾的 data/site/poi/，file:// 也能開）。
     Cloudflare 部署時 update.yml 會把 BASE 那一行換成 eco-data 網站的網址：那一行要保持原樣、只出現一次。
+    旁邊沒有 data/site/poi/（例：單獨拿 map.html 到別的資料夾開）時，改讀「資料來源」：網址加 ?eco=https://…/ 或在錯誤畫面填一次，
+    記在這個瀏覽器（localStorage 的 eco_base）；網址不寫在檔案裡。
   - 只有公開地圖資料（OpenStreetMap、交通部觀光署、衛福部食藥署），沒有客戶資料；不需要登入。
   - 地址搜尋才會連外（OpenStreetMap Nominatim，失敗改 Photon），搜尋字會送到該服務。
   - 現場筆記只存在這個瀏覽器（localStorage 的 field_notes，和 field-map 同格式），不會上傳、不會放進分享連結。
@@ -284,6 +286,13 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
 'use strict';
 (function () {
   const BASE = 'data/site/poi/';
+  /* 備援資料來源（eco-data 網站根目錄，https:// 開頭）：?eco= 帶入或錯誤畫面填寫，記在 localStorage；不寫死在檔案裡 */
+  const ECO_KEY = 'eco_base';
+  const okEco = v => /^https:\/\/[A-Za-z0-9.-]+(:\d+)?(\/[A-Za-z0-9._~\/-]*)?$/.test(String(v || '').trim());
+  const ecoRoot = v => String(v).trim().replace(/\/?$/, '/');
+  (function () { try { const q = new URLSearchParams(location.search).get('eco'); if (q && okEco(q)) localStorage.setItem(ECO_KEY, ecoRoot(q)); } catch (e) { /* 無痕模式等 */ } })();
+  function altBase() { try { const v = localStorage.getItem(ECO_KEY); return okEco(v) ? ecoRoot(v) + 'poi/' : ''; } catch (e) { return ''; } }
+  let base = BASE;   // 實際用的；同資料夾讀不到、且有設資料來源時換成 altBase()
   const MINZ = 13;            // 小於這個縮放不畫點（資料太多、也看不清楚）
   const ICONZ = 17;           // 這個縮放以上用圖示
   const LABELZ = 17;          // 這個縮放以上加店名（圖示一出來就有名稱；互相擋到的才省略）
@@ -349,7 +358,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
     const promise = new Promise((a, b) => { res = a; rej = b; });
     PEND.set(name, { res, rej, promise });
     const s = document.createElement('script');
-    s.src = BASE + name.replace(/\.json$/, '.js') + (ver ? '?v=' + encodeURIComponent(ver) : '');
+    s.src = base + name.replace(/\.json$/, '.js') + (ver ? '?v=' + encodeURIComponent(ver) : '');
     s.async = true;
     s.onload = () => { s.remove(); setTimeout(() => { const p = PEND.get(name); if (p && p.promise === promise) { PEND.delete(name); rej(new Error('格式不對：' + name)); } }, 0); };
     s.onerror = () => { s.remove(); const p = PEND.get(name); if (p && p.promise === promise) PEND.delete(name); rej(new Error('載入失敗：' + name)); };
@@ -1464,6 +1473,22 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
     });
   }
 
+  /* 讀不到資料：說明原因，並可填資料來源（eco-data 網站網址）後重新載入 */
+  function showLoadError(e) {
+    const inp = E('input', { type: 'url', placeholder: 'https://（eco-data 網站網址）', 'aria-label': '資料來源網址', style: 'width:100%;min-height:44px;box-sizing:border-box;margin:6px 0' });
+    try { inp.value = localStorage.getItem(ECO_KEY) || ''; } catch (x) { /* 無痕模式 */ }
+    const btn = E('button', { type: 'button', textContent: '用這個來源重新載入', style: 'min-height:44px' });
+    btn.onclick = () => {
+      const v = inp.value.trim();
+      if (!okEco(v)) { inp.focus(); inp.setCustomValidity('要是 https:// 開頭的網址'); inp.reportValidity(); return; }
+      try { localStorage.setItem(ECO_KEY, ecoRoot(v)); } catch (x) { /* 無痕模式：只能用 ?eco= */ }
+      location.reload();
+    };
+    $('#msg').replaceChildren(E('div', { className: 'err' },
+      E('div', { textContent: '讀不到機能資料（' + e.message + '）。' + (base === BASE ? '旁邊沒有 data/site/poi/ 資料夾時，請填資料來源（只要填一次，記在這個瀏覽器）：' : '資料來源讀不到：請確認網路或網址後重新整理；資料可能正在更新，稍後再試。也可以改填：') }),
+      inp, btn));
+  }
+
   async function start() {
     const hash = readHash();
     if (RADII.includes(saved.r)) S.r = saved.r;
@@ -1471,12 +1496,17 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
     const v = hash.c ? [hash.c[0], hash.c[1], hash.z || 16] : (Array.isArray(saved.view) ? saved.view : [24.9892, 121.3134, 15]);
     map.setView([v[0], v[1]], v[2] || 15, { animate: false });
     renderNotes();
+    const ver = String(Math.floor(Date.now() / 600000));
+    const loadIx = async () => { const ix = await jsonp('index.json', ver); if (!ix || !ix.grid || !ix.tiles) throw new Error('index 格式不對'); return ix; };
     try {
-      S.ix = await jsonp('index.json', String(Math.floor(Date.now() / 600000)));
-      if (!S.ix || !S.ix.grid || !S.ix.tiles) throw new Error('index 格式不對');
+      S.ix = await loadIx();
     } catch (e) {
-      $('#msg').replaceChildren(E('div', { className: 'err' }, '讀不到機能資料（' + e.message + '）。請確認網路後重新整理；資料可能正在更新，稍後再試。'));
-      return;
+      const alt = altBase();
+      if (alt && base !== alt) {   // 同資料夾沒有資料 → 改讀記住的資料來源
+        base = alt;
+        try { S.ix = await loadIx(); } catch (e2) { e = e2; }
+      }
+      if (!S.ix) { showLoadError(e); return; }
     }
     S.grid = S.ix.grid;
     {   // 標題旁：資料日期（超過 7 天標「較舊」），不重複地圖上已有的地名
