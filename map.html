@@ -285,7 +285,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
 <script>
 'use strict';
 (function () {
-  const BASE = 'data/site/poi/';
+  const BASE = 'poi/';
   /* 備援資料來源（eco-data 網站根目錄，https:// 開頭）：?eco= 帶入或錯誤畫面填寫，記在 localStorage；不寫死在檔案裡 */
   const ECO_KEY = 'eco_base';
   const okEco = v => /^https:\/\/[A-Za-z0-9.-]+(:\d+)?(\/[A-Za-z0-9._~\/-]*)?$/.test(String(v || '').trim());
