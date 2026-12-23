@@ -9,7 +9,8 @@
 <!--
   小楊機能地圖（獨立版，2026-12-19；原名「在地機能地圖」）
   - 資料：BASE 指的 poi/ 資料夾（index.js、t_<ix>_<iy>.js，JSONP；預設是同資料夾的 data/site/poi/，file:// 也能開）。
-    Cloudflare 部署時 update.yml 會把 BASE 那一行換成 eco-data 網站的網址：那一行要保持原樣、只出現一次。
+    Cloudflare 的 map 站會從自己的網址推出 eco-data 站（siteBase）；有設 repo 變數 ECO_BASE 時 update.yml 會把 BASE 那一行換成那個網址。
+    BASE 那一行要保持原樣（data/site/poi/）、只出現一次：改掉的話 file:// 和 GitHub Pages 會讀不到資料。
     旁邊沒有 data/site/poi/（例：單獨拿 map.html 到別的資料夾開）時，改讀「資料來源」：網址加 ?eco=https://…/ 或在錯誤畫面填一次，
     記在這個瀏覽器（localStorage 的 eco_base）；網址不寫在檔案裡。
   - 只有公開地圖資料（OpenStreetMap、交通部觀光署、衛福部食藥署），沒有客戶資料；不需要登入。
@@ -285,14 +286,19 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
 <script>
 'use strict';
 (function () {
-  const BASE = 'poi/';
+  const BASE = 'data/site/poi/';
   /* 備援資料來源（eco-data 網站根目錄，https:// 開頭）：?eco= 帶入或錯誤畫面填寫，記在 localStorage；不寫死在檔案裡 */
   const ECO_KEY = 'eco_base';
   const okEco = v => /^https:\/\/[A-Za-z0-9.-]+(:\d+)?(\/[A-Za-z0-9._~\/-]*)?$/.test(String(v || '').trim());
   const ecoRoot = v => String(v).trim().replace(/\/?$/, '/');
   (function () { try { const q = new URLSearchParams(location.search).get('eco'); if (q && okEco(q)) localStorage.setItem(ECO_KEY, ecoRoot(q)); } catch (e) { /* 無痕模式等 */ } })();
   function altBase() { try { const v = localStorage.getItem(ECO_KEY); return okEco(v) ? ecoRoot(v) + 'poi/' : ''; } catch (e) { return ''; } }
-  let base = BASE;   // 實際用的；同資料夾讀不到、且有設資料來源時換成 altBase()
+  /* <eco-site> Cloudflare 上 map 和 eco-data 是同一個帳號的兩個站（map.帳號.workers.dev、eco-data.帳號.workers.dev）：
+     BASE 還是相對路徑（部署時沒換成網址）就從自己的網址推出 eco-data 站，不必在檔案寫死網址，也不必另外設定 */
+  function siteBase(host, b) { const m = /^map\.([a-z0-9-]+\.workers\.dev)$/i.exec(host || ''); return m && !/^https?:/i.test(b) ? 'https://eco-data.' + m[1] + '/poi/' : b; }
+  /* </eco-site> */
+  const HOME = siteBase(location.hostname, BASE);
+  let base = HOME;   // 實際用的；讀不到、且有設資料來源時換成 altBase()
   const MINZ = 13;            // 小於這個縮放不畫點（資料太多、也看不清楚）
   const ICONZ = 17;           // 這個縮放以上用圖示
   const LABELZ = 17;          // 這個縮放以上加店名（圖示一出來就有名稱；互相擋到的才省略）
@@ -1485,7 +1491,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
       location.reload();
     };
     $('#msg').replaceChildren(E('div', { className: 'err' },
-      E('div', { textContent: '讀不到機能資料（' + e.message + '）。' + (base === BASE ? '旁邊沒有 data/site/poi/ 資料夾時，請填資料來源（只要填一次，記在這個瀏覽器）：' : '資料來源讀不到：請確認網路或網址後重新整理；資料可能正在更新，稍後再試。也可以改填：') }),
+      E('div', { textContent: '讀不到機能資料（' + e.message + '）。' + (base === HOME && HOME === BASE ? '旁邊沒有 data/site/poi/ 資料夾時，請填資料來源（只要填一次，記在這個瀏覽器）：' : '資料來源讀不到：請確認網路或網址後重新整理；資料可能正在更新，稍後再試。也可以改填：') }),
       inp, btn));
   }
 
