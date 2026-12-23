@@ -1,0 +1,1 @@
+window.ECO_JSONP&&window.ECO_JSONP("data/site/poi/t_80_72.json",[[24.49398,121.18976,"工寮","other","alpine_hut","other","","other",""],[24.49973,121.16228,"本田駐在所","culture","ruins","sight","","sight",""],[24.50185,121.17698,"高嶺駐在所","culture","ruins","sight","","sight",""],[24.50724,121.17849,"頭前溪水源保護區界 33","other","boundary_stone","other","","other",""]]);
