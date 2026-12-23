@@ -169,7 +169,7 @@ jobs:
     permissions:
       contents: read
     env:
-      ECO_BASE: ${{ vars.ECO_BASE }}   # repo 變數（Settings → Variables）：eco-data 網站網址，結尾要有 /
+      ECO_BASE: ${{ vars.ECO_BASE }}   # 選用（Settings → Variables）：eco-data 網站網址，結尾要有 /；用自訂網域時才需要
     steps:
       - uses: actions/checkout@v4
         with:
@@ -177,20 +177,17 @@ jobs:
             wrangler.map.jsonc
             map.html
           sparse-checkout-cone-mode: false
-      # map：map.html → index.html，BASE 從本機的 data/site/poi/ 換成 eco-data 網站的 poi/（eco-data 站要先有資料；第一次部署後就不需要等）
+      # map：map.html → index.html；有設 ECO_BASE 時 BASE 從 data/site/poi/ 換成 eco-data 網站的 poi/（eco-data 站要先有資料；第一次部署後就不需要等）
       - name: 組出 map 網站
-        id: map
         run: |
-          if [ -z "$ECO_BASE" ]; then echo "::warning::沒設 repo 變數 ECO_BASE，map 這次不部署"; echo "ok=0" >> "$GITHUB_OUTPUT"; exit 0; fi
-          case "$ECO_BASE" in https://*/) ;; *) echo "::error::ECO_BASE 要是 https:// 開頭、/ 結尾"; exit 1;; esac
+          case "$ECO_BASE" in ""|https://*/) ;; *) echo "::error::ECO_BASE 要是 https:// 開頭、/ 結尾"; exit 1;; esac
           mkdir -p _map
           cp map.html _map/index.html
           n=$(grep -c "const BASE = 'data/site/poi/';" _map/index.html || true)
           if [ "$n" != "1" ]; then echo "::error::map.html 的 BASE 那一行變了（找到 $n 處），請更新這個步驟"; exit 1; fi
-          sed -i "s#const BASE = 'data/site/poi/';#const BASE = '${ECO_BASE}poi/';#" _map/index.html
-          echo "ok=1" >> "$GITHUB_OUTPUT"
+          # 沒設 ECO_BASE：不換，map.html 會從自己的 workers.dev 網址推出 eco-data 站（siteBase）
+          if [ -n "$ECO_BASE" ]; then sed -i "s#const BASE = 'data/site/poi/';#const BASE = '${ECO_BASE}poi/';#" _map/index.html; fi
       - name: 部署到 Cloudflare（map）
-        if: steps.map.outputs.ok == '1'
         uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
