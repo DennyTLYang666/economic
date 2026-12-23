@@ -1,0 +1,1 @@
+window.ECO_JSONP&&window.ECO_JSONP("data/site/poi/t_80_74.json",[[24.56144,121.17934,"田村台駐在所","culture","ruins","sight","","sight",""],[24.56181,121.17813,"","other","toilets","toilet","","toilet",""],[24.56215,121.16595,"豆腐彎","culture","viewpoint","sight","","sight",""],[24.5708,121.18131,"高橋駐在所","culture","ruins","sight","","sight",""]]);

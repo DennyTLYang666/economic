@@ -1,0 +1,1 @@
+window.ECO_JSONP&&window.ECO_JSONP("data/site/poi/t_81_74.json",[[24.56127,121.19368,"頭前溪水源保護區界 32","other","boundary_stone","other","","other",""],[24.5659,121.20587,"楢山駐在所","culture","ruins","sight","","sight",""]]);
