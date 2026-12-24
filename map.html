@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>小楊機能地圖</title>
-<meta name="description" content="小楊機能地圖（桃園）：超商、餐飲、交通、醫療、學校等公開地圖資料（OpenStreetMap＋政府開放資料），不含任何客戶資料。">
+<meta name="description" content="小楊機能地圖（臺北、新北、桃園、新竹、臺南）：國中小學區、市場超市、公園、停車、交流道、公車捷運、診所藥局、餐飲等公開地圖資料（OpenStreetMap＋政府開放資料），不含任何客戶資料。">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <!--
   小楊機能地圖（獨立版，2026-12-19；原名「在地機能地圖」）
@@ -141,6 +141,12 @@ dl.kv dt{color:var(--sub)}dl.kv dd{margin:0;word-break:break-word}
 /* 單一目的分享（?for=）：只留地圖、清單、卡片 */
 body.focus #modes,body.focus .tabs,body.focus #hereBtn,body.focus #shareBtn,body.focus #legBtn,body.focus #legend,
 body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn.here{display:none!important}
+.hrs{border-collapse:collapse;margin-top:6px;font-size:12px}.hrs th,.hrs td{padding:1px 6px;text-align:center;font-weight:400;color:var(--sub)}.hrs td.on{color:#2e7d32}.hrs .td{background:rgba(255,193,7,.22)}
+.schd{border:1px solid rgba(128,128,128,.35);border-radius:10px;padding:8px 10px;margin:8px 0;overflow-wrap:anywhere}
+.schd h3{margin:0 0 4px;font-size:15px}.schd .lv{margin-top:6px;font-weight:600;font-size:13px}
+.schd .sc{display:flex;gap:8px;align-items:center;width:100%;min-height:44px;background:none;border:0;border-top:1px solid rgba(128,128,128,.2);padding:4px 0;text-align:left;font:inherit;color:inherit;cursor:pointer}
+.schd .sc .nm{flex:1;min-width:0}.schd .sc small{display:block;color:var(--sub);font-size:12px}.schd .sc .d{white-space:nowrap;color:var(--sub);font-size:13px}
+.schd .ty{font-size:12px;border-radius:6px;padding:1px 6px;white-space:nowrap;background:#e8f5e9;color:#1b5e20}.schd .ty.c{background:#fff3e0;color:#8a5a00}
 .fhead h2{margin:0 0 4px;font-size:18px;overflow-wrap:anywhere}
 .fhead .loc{font-size:13px;color:var(--sub)}
 .fitem{display:grid;grid-template-columns:1fr auto;gap:2px 8px;width:100%;min-height:48px;text-align:left;border:0;border-bottom:1px solid var(--line);background:none;padding:8px 2px;color:inherit;font:inherit;cursor:pointer}
@@ -216,6 +222,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
     <div class="pane" data-pane="focus" hidden>
       <div id="fhead" class="fhead"></div>
       <div class="seg" id="ffilt" aria-label="篩選"></div>
+      <div id="fschd"></div>
       <div id="fstat" class="note"></div>
       <div id="flist"></div>
       <div id="fnote" class="note"></div>
@@ -224,6 +231,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
       <div id="areahead"></div>
       <div class="seg" id="radius" aria-label="查詢半徑"></div>
       <div id="catbar" class="catbar"></div>
+      <div id="schd"></div>
       <div id="keyd" class="kd"></div>
       <div id="nearhead" class="note"></div>
       <div id="nearlist"></div>
@@ -277,7 +285,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
     <ul>
       <li><b>未收錄≠沒有，以現場為準</b>；距離是直線距離。<span id="helpData"></span></li>
       <li>搜尋地址會把搜尋字送到 OpenStreetMap，請不要輸入客戶姓名等個資。<label><input type="checkbox" id="areaChk"> 自動查地名</label></li>
-      <li>來源：© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>（<a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL</a>）；餐飲補充：交通部觀光署、衛福部食藥署，停車：桃園市政府（<a href="https://data.gov.tw/license" target="_blank" rel="noopener">政府資料開放授權</a>）；底圖：內政部國土測繪中心。</li>
+      <li>來源：© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>（<a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL</a>）；餐飲補充：交通部觀光署、衛福部食藥署，停車：桃園市政府，診所藥局：衛福部健保署，傳統市場：經濟部，學區：各縣市教育局公告的學區表，里鄰：各縣市門牌位置坐標資料（<a href="https://data.gov.tw/license" target="_blank" rel="noopener">政府資料開放授權</a>）；底圖：內政部國土測繪中心。</li>
     </ul>
   </details>
 </div>
@@ -316,9 +324,11 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
     tour: '交通部觀光署 觀光資訊資料庫（餐飲）',
     fda: '食藥署食品業者登錄：名稱是登記名稱，可能和招牌不同',
     manual: '手動補充',
-    tyc: '桃園市政府「停車率（路外、路邊）」開放資料：只有總車位數，不是即時空位'
+    tyc: '桃園市政府「停車率（路外、路邊）」開放資料：只有總車位數，不是即時空位',
+    nhi: '衛福部健保署 健保特約名冊：只有特約的，自費診所不在內；看診時段、是否營業請先電話確認',
+    mkt: '經濟部 全國傳統市集名冊：營業時間以現場為準'
   };
-  const SRCTAG = { tour: '觀光署', fda: '食藥署', manual: '手動', tyc: '市府' };
+  const SRCTAG = { tour: '觀光署', fda: '食藥署', manual: '手動', tyc: '市府', nhi: '健保', mkt: '經濟部' };
   const PARK = new Set(['carpark', 'roadside', 'motopark']);
 
   // ---------- 小工具 ----------
@@ -352,7 +362,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
 
   // ---------- 讀 eco-data（JSONP：file:// 與 Pages 都能用） ----------
   const PEND = new Map();
-  window.ECO_JSONP = function (k, o) {
+  window.ECO_JSONP = function (k, o) {   // k 的檔名要和 jsonp() 的 name 相同（l_、sch_ 只有 .js）
     const name = String(k).split('/').pop();
     const p = PEND.get(name);
     if (p) { PEND.delete(name); p.res(o); }
@@ -431,7 +441,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
 
   // ---------- 地圖 ----------
   const map = L.map('map', { zoomControl: true, preferCanvas: true, minZoom: 8, maxZoom: 19, worldCopyJump: false });
-  const ATT_POI = '機能 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>（ODbL）；餐飲補充：交通部觀光署、衛福部食藥署（政府資料開放授權）';
+  const ATT_POI = '機能 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>（ODbL）；補充：觀光署、食藥署、健保署、經濟部、各縣市政府（政府資料開放授權）';
   const bases = {
     '電子地圖（國土測繪中心）': L.tileLayer('https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}', { maxNativeZoom: 18, maxZoom: 19, attribution: '© 內政部國土測繪中心' }),
     '正射影像（國土測繪中心）': L.tileLayer('https://wmts.nlsc.gov.tw/wmts/PHOTO2/default/GoogleMapsCompatible/{z}/{y}/{x}', { maxNativeZoom: 19, maxZoom: 19, attribution: '© 內政部國土測繪中心' }),
@@ -517,7 +527,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
     ];
     kids.push(E('div', { className: 'm', style: 'margin-top:4px' }, '離' + (FOCUS ? '物件' : S.point ? '查詢點' : '畫面中心') + ' ' + fmtD(dist(qc(), [r[0], r[1]])) + '（直線）'));
     const tags = [];
-    if (r.length > 7) tags.push(E('span', { className: 'tag' + (at.has('~') ? ' g' : '') }, at.has('~') ? '分類：依名稱推測' : src === 'tyc' ? '分類：市府資料' : '分類：OSM 標註'));
+    if (r.length > 7) tags.push(E('span', { className: 'tag' + (at.has('~') ? ' g' : '') }, at.has('~') ? '分類：依名稱推測' : src === 'tyc' ? '分類：市府資料' : src === 'nhi' ? '健保特約' : src === 'mkt' ? '分類：官方名冊' : '分類：OSM 標註'));
     if (PARK.has(clsOf(r))) parkTags(r).forEach(t => tags.push(E('span', { className: 'tag' + (/未知/.test(t) ? ' g' : '') }, t)));
     if (FOODISH_SUB(s.id)) {
       tags.push(E('span', { className: 'tag' }, at.has('to') ? '只外帶' : at.has('ty') ? '可外帶' : at.has('tn') ? '不外帶' : '外帶：未知'));
@@ -534,6 +544,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
     else if (at.has('br')) tags.push(E('span', { className: 'tag' }, '連鎖品牌'));
     if (at.has('x?')) tags.push(E('span', { className: 'tag warn', title: '名稱和原本的類型標註不一致，以名稱分類' }, '⚠ 分類存疑：原本標成「' + (kindOf(r) || '其他') + '」'));
     if (tags.length) kids.push(E('div', { style: 'margin-top:4px' }, tags));
+    kids.push(...govInfo(r));
     // 官網：店家自己的（OSM website）優先，其次是官方品牌的總部官網（Wikidata）；只收 http(s)
     const site = lk.w || (official && bd.site) || '';
     if (site) kids.push(E('div', { className: 'm', style: 'margin-top:4px' }, E('a', { href: site, target: '_blank', rel: 'noopener nofollow' }, lk.w ? '🔗 店家網站' : '🔗 ' + bd.name + ' 官網'),
@@ -547,6 +558,20 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
       E('a', { className: 'btn sm', style: 'display:inline-flex;align-items:center;text-decoration:none', href: 'https://www.google.com/maps/search/?api=1&query=' + r[0] + ',' + r[1], target: '_blank', rel: 'noopener' }, '外部導航'),
       r[2] ? E('a', { className: 'btn sm', style: 'display:inline-flex;align-items:center;text-decoration:none', title: '在 Google 地圖看評價（本頁不存、不顯示 Google 評分）', href: 'https://www.google.com/maps/search/' + encodeURIComponent(r[2]) + '/@' + r[0] + ',' + r[1] + ',18z', target: '_blank', rel: 'noopener nofollow' }, '⭐ Google 評價') : null));
     return E('div', { className: 'pcard' }, kids);
+  }
+  // 官方名冊的細節：診療科別、看診時段、電話、市場營業時間（第 10 欄 d、h、t、o、ap）
+  function govInfo(r) {
+    const x = r.length > 9 && r[9] && typeof r[9] === 'object' ? r[9] : {}, out = [], str = (v, n) => typeof v === 'string' ? v.slice(0, n) : '';
+    if (str(x.d, 80)) out.push(E('div', { className: 'm', style: 'margin-top:4px' }, '科別：' + str(x.d, 80)));
+    if (str(x.o, 30)) out.push(E('div', { className: 'm', style: 'margin-top:4px' }, '營業：' + str(x.o, 30)));
+    if (/^[01]{21}$/.test(str(x.h, 21))) {
+      const dn = '一二三四五六日', now = (new Date().getDay() + 6) % 7;
+      const row = (label, i) => E('tr', null, E('th', null, label), [...dn].map((_, d) => E('td', { className: (x.h[d * 3 + i] === '1' ? 'on' : '') + (d === now ? ' td' : '') }, x.h[d * 3 + i] === '1' ? '●' : '－')));
+      out.push(E('table', { className: 'hrs' }, E('tr', null, E('th', null, ''), [...dn].map((c, d) => E('th', { className: d === now ? 'td' : '' }, c))), row('上午', 0), row('下午', 1), row('晚上', 2)));
+    } else if (srcOf(r) === 'nhi') out.push(E('div', { className: 'm' }, '看診時段：名冊沒有寫'));
+    if (/^[\d()#-]{7,20}$/.test(str(x.t, 20))) out.push(E('div', { className: 'm', style: 'margin-top:4px' }, E('a', { href: 'tel:' + x.t.replace(/[()]/g, '').replace(/#.*/, ''), style: 'display:inline-flex;align-items:center;min-height:44px' }, '📞 ' + x.t)));
+    if (x.ap) out.push(E('div', { className: 'm' }, '位置：門牌對不到，用隔壁門牌的位置'));
+    return out;
   }
   // 停車細節（沒標＝未知，不可當成沒有）
   function parkTags(r) {
@@ -976,10 +1001,11 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
       }
       if (none.length) kd.append(E('p', { className: 'note' }, fmtD(W) + ' 內沒有收錄：' + none.join('、')));
     }
+    if (wantSchool()) renderSchool($('#schd'), C, false); else { schSeq++; $('#schd').replaceChildren(); }
     const pending = keys.filter(k => { const t = tinfo(k); return (!t || !t.at) && inRegion(k); }).length;
     const outside = keys.every(k => !inRegion(k));
     head.replaceChildren(E('div', null, rLabel() + ' 內共 ' + total + ' 個點（直線距離；每類列最近 3 個，點一下會在地圖上標出來）' + (W > Math.max(R0, KEYR) ? '；有些類別半徑內沒有，已放大到 ' + fmtD(W) + ' 找最近的（藍色虛線圈）' : '')));
-    if (outside) head.append(E('div', { className: 'warn' }, '這裡不在 eco-data 的收錄範圍（目前只有桃園市）。'));
+    if (outside) head.append(E('div', { className: 'warn' }, '這裡不在 eco-data 的收錄範圍（目前：' + ((S.ix.regions || []).map(r => r.name).join('、')) + '）。'));
     else if (pending) head.append(E('div', { className: 'warn' }, '附近有 ' + pending + ' 格 OSM 還沒抓到，清單可能少很多；沒列出的不代表沒有。'));
     const frag = [], hidden = [];
     const item = ([d, r]) => {
@@ -1155,18 +1181,147 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
   })();
   /* </search-core> */
 
-  // 店名索引（全區；第一次搜尋才載入，約 0.7 MB 壓縮後）
-  let NAMES = null, DISTRICTS = [], namesP = null;
-  function loadNames() {
-    if (!namesP) namesP = jsonp('names.json', String(Math.floor(Date.now() / 3600000))).then(d => {
-      if (!d || !d.tiles || !d.grid) throw new Error('店名索引格式不對');
-      NAMES = d; DISTRICTS = SearchCore.districts(d); return d;
-    }).catch(e => { namesP = null; throw e; });
-    return namesP;
+  /* <school-core> 座標 → 里鄰 → 國中小學區（純函式；測試直接抽這段用 node 跑） */
+  const SchoolCore = (() => {
+    const STEP = 0.0002;
+    // l_<ix>_<iy>.js 的一格 → 附近的里鄰（近的在前；距離單位＝小格，約 21 公尺）
+    function near(doc, grid, lat, lon, reach) {
+      const n = Math.round(grid.tile / STEP), fx = (lon - grid.origin_lon) / STEP, fy = (lat - grid.origin_lat) / STEP, xy = doc.k.split('_').map(Number);
+      const px = fx - 0.5 - xy[0] * n + doc.m, py = fy - 0.5 - xy[1] * n + doc.m, w = doc.w, out = [];
+      for (const g of doc.g) {
+        let p = 0, best = Infinity;
+        for (const s of g[4].split(',')) {
+          p += parseInt(s, 36);
+          const q = Math.hypot(p % w - px, Math.floor(p / w) - py);
+          if (q < best) best = q;
+        }
+        if (best <= reach) out.push({ c: g[0], d: g[1], v: g[2], nb: g[3], q: best });
+      }
+      return out.sort((a, b) => a.q - b.q || a.nb - b.nb);
+    }
+    function match(r, nb) {
+      if (r === 0) return true;
+      if (r[0] === 'x') return !r.slice(1).some(x => x[0] <= nb && nb <= x[1]);
+      return r.some(x => x[0] <= nb && nb <= x[1]);
+    }
+    // 一個里鄰的學校：[{name, lv: p|j, common, note, info}]
+    function lookup(sch, d, v, nb) {
+      const rs = ((sch.v || {})[d] || {})[v] || [];
+      return rs.filter(x => match(x[0], nb)).map(x => { const s = sch.schools[x[1]] || []; return { name: String(s[0] || ''), lv: s[1], common: x[2] === 1, note: String(x[3] || ''), info: String(s[3] || '') }; });
+    }
+    const sig = list => list.map(x => [x.lv, x.name, x.common, x.note].join('|')).sort().join('/');
+    // 最近的里鄰＝主要結果；再遠 1.5 格（約 30 公尺）內、學校不一樣的另列（學區交界）
+    function decide(cands, schools) {
+      const xs = cands.filter(c => schools[c.c]).map(c => Object.assign({}, c, { list: lookup(schools[c.c], c.d, c.v, c.nb) }));
+      if (!xs.length) return null;
+      const main = xs[0], seen = new Set([sig(main.list)]), others = [];
+      for (const x of xs.slice(1)) { if (x.q > main.q + 1.5) break; const k = sig(x.list); if (!seen.has(k)) { seen.add(k); others.push(x); } }
+      return { main, others };
+    }
+    // 學校名稱比對地圖上的點：去掉括號、縣市區、「國民小學」等寫法差異
+    const core = s => String(s || '').replace(/[（(].*?[)）]/g, '').replace(/^.{2}[縣市]立?(?=.{4})/, '').replace(/^(市|縣|國|私)立/, '').replace(/國民小學/g, '國小').replace(/(國民中學|高級中學|高級中等學校)/g, m => m === '國民中學' ? '國中' : '高中').replace(/臺/g, '台').replace(/\s/g, '');
+    const same = (a, b) => { const x = core(a), y = core(b); if (!x || !y) return false; if (x === y) return true; const s = x.length < y.length ? x : y, l = x.length < y.length ? y : x; return s.length >= 4 && l.endsWith(s) && /[區鄉鎮市]/.test(l.slice(0, l.length - s.length).slice(-1)); };
+    return { near, match, lookup, decide, same };
+  })();
+  /* </school-core> */
+
+  // ---------- 學區 ----------
+  const schDocs = new Map(), linDocs = new Map();
+  const areaInfo = () => (S.ix && S.ix.area && S.ix.area.cities) || {};
+  function memoLoad(m, k, file, ver) { if (!m.has(k)) m.set(k, jsonp(file, ver).catch(e => { m.delete(k); throw e; })); return m.get(k); }
+  let linSet = null;
+  async function schoolAt(ll) {   // null＝這裡沒有里鄰資料（附近沒有門牌，或不在收錄縣市）
+    const k = keyOf(...tileIdx(ll[0], ll[1]));
+    if (!S.ix || !S.ix.area) return null;
+    linSet = linSet || new Set(S.ix.area.lin || []);
+    if (!linSet.has(k)) return null;
+    const ver = S.ix.area.updated || '';
+    const doc = await memoLoad(linDocs, k, 'l_' + k + '.js', ver);
+    if (linDocs.size > 24) linDocs.delete(linDocs.keys().next().value);
+    const cands = SchoolCore.near(doc, S.grid, ll[0], ll[1], 3), info = areaInfo(), docs = {};
+    for (const c of new Set(cands.map(x => x.c))) if (info[c] && /^sch_[a-z_]+\.js$/.test(info[c].file || '')) docs[c] = await memoLoad(schDocs, c, info[c].file, ver);
+    const r = SchoolCore.decide(cands, docs);
+    return r && Object.assign(r, { docs });
   }
-  // 地址／地名：先限定桃園（Nominatim bounded、Photon bbox），找不到才放寬全台並標「桃園以外」
-  const TY = [24.40, 120.95, 25.15, 121.55];
+  function schoolRow(name, lv, ll) {   // 地圖上（已載入的格子）找這所學校的點
+    let best = null, bd = 6000; const all = [];
+    for (const rows of S.tiles.values()) for (const r of rows) {
+      if (subOf(r).id !== 'school' || !SchoolCore.same(r[2], name)) continue;
+      const d = dist(ll, [r[0], r[1]]);
+      if (d < 6000) all.push(r);
+      if (d < bd) { bd = d; best = r; }
+    }
+    // 附近有兩所同名學校（不同縣市區）＝分不出是哪一所，不標
+    if (best && all.some(r => dist([best[0], best[1]], [r[0], r[1]]) > 800)) return null;
+    return best && { r: best, d: bd };
+  }
+  function schoolBox(res, ll, approx) {
+    const url = u => typeof u === 'string' && SAFE_URL.test(u) ? u : '';
+    const block = x => {
+      const doc = res.docs[x.c], out = [];
+      for (const [lv, label] of [['p', '國小'], ['j', '國中']]) {
+        const list = x.list.filter(s => s.lv === lv);
+        out.push(E('div', { className: 'lv' }, label + (doc.year && doc.year[lv] ? '（' + doc.year[lv] + ' 學年度）' : '')));
+        if (!list.length) out.push(E('div', { className: 'note' }, '學區表沒有對到這個里鄰，請查教育局公告'));
+        for (const s of list) {
+          const hit = schoolRow(s.name, lv, ll);
+          const b = E('button', { type: 'button', className: 'sc', title: hit ? '在地圖上標出來' : '', onclick: () => { if (hit) { if (FOCUS) map.setView([hit.r[0], hit.r[1]], Math.max(map.getZoom(), ICONZ)); else focusRow(hit.r, b); setTimeout(() => openCard(hit.r), 250); } } },
+            E('span', { className: 'nm' }, s.name, s.note ? E('small', null, '只有部分門牌：' + s.note) : null, s.info ? E('small', null, s.info) : null),
+            E('span', { className: 'ty' + (s.common ? ' c' : '') }, s.common ? '共同／自由學區' : '基本學區'),
+            E('span', { className: 'd' }, hit ? fmtD(hit.d) : ''));
+          out.push(b);
+        }
+      }
+      return out;
+    };
+    const m = res.main, doc = res.docs[m.c], place = x => (areaInfo()[x.c] || {}).name + x.d + x.v + (x.nb ? ' ' + x.nb + ' 鄰' : '');
+    const kids = [E('h3', null, '🏫 學區'), E('div', { className: 'note' }, place(m) + '（依最近的門牌推估' + (approx ? '；物件是約略位置，可能有出入' : '') + '）'), ...block(m)];
+    for (const x of res.others.slice(0, 2)) kids.push(E('div', { className: 'warn', style: 'margin-top:8px' }, '⚠ 這裡靠近學區交界：旁邊的 ' + place(x) + ' 學校不同，要用實際門牌的里鄰確認。'), ...block(x));
+    const u = url(doc.url);
+    kids.push(E('p', { className: 'note', style: 'margin:8px 0 0' }, '只供參考：入學看設籍先後與是否額滿，以學校與教育局公告為準。來源：' + (doc.src || doc.name + '教育局學區表') + '。', u ? E('a', { href: u, target: '_blank', rel: 'noopener' }, '教育局網站') : null));
+    return E('div', { className: 'schd' }, kids);
+  }
+  let schSeq = 0;
+  async function renderSchool(box, ll, approx) {
+    const seq = ++schSeq;
+    let res = null, err = '';
+    try { res = await schoolAt(ll); } catch (e) { err = e.message || '讀不到'; }
+    if (seq !== schSeq) return;
+    if (res) box.replaceChildren(schoolBox(res, ll, approx));
+    else box.replaceChildren(err || (S.ix && S.ix.area) ? E('div', { className: 'schd' }, E('h3', null, '🏫 學區'), E('div', { className: 'note' }, err ? '學區資料讀不到（' + err + '），請重新整理。' : '這個點 60 公尺內沒有門牌，或不在收錄縣市，查不到里鄰。把點移到建築物上再看。')) : '');
+  }
+  // 學區要不要顯示：買房看環境一定顯示；看這一區、保險等用途，只在有固定查詢點時顯示
+  const wantSchool = () => !!(S.mode && (S.mode.id === 'home' || (S.mode.id === 'all' && S.point)));
+
+  // 店名索引（一個區域一份；搜尋時才載入）
+  const NAMES = new Map(), namesP = new Map();   // 區域 id → 索引／載入中
+  let DISTRICTS = [];
+  const nameFiles = () => (S.ix && S.ix.search && Array.isArray(S.ix.search.files) ? S.ix.search.files : []).filter(f => f && /^names_[a-z0-9_-]+\.json$/.test(f.file || ''));
+  // 查詢點所在的區域：先看格子屬於誰，再看誰的格子離得最近
+  function regionAt(C) {
+    const fs = nameFiles(), k = keyOf(...tileIdx(C[0], C[1])), hit = fs.find(f => (f.tiles || []).includes(k));
+    if (hit || !fs.length) return hit || null;
+    const [x, y] = tileIdx(C[0], C[1]);
+    let best = null, bd = Infinity;
+    for (const f of fs) for (const t of f.tiles || []) { const [a, b] = t.split('_').map(Number), d = (a - x) ** 2 + (b - y) ** 2; if (d < bd) { bd = d; best = f; } }
+    return best;
+  }
+  function loadNames(f) {
+    if (!f) return Promise.reject(new Error('沒有店名索引'));
+    if (!namesP.has(f.id)) namesP.set(f.id, jsonp(f.file, String(Math.floor(Date.now() / 3600000))).then(d => {
+      if (!d || !d.tiles || !d.grid) throw new Error('店名索引格式不對');
+      NAMES.set(f.id, d); DISTRICTS = SearchCore.districts(d); return d;
+    }).catch(e => { namesP.delete(f.id); throw e; }));
+    return namesP.get(f.id);
+  }
+  // 地址／地名：先限定查詢點所在的區域（Nominatim bounded、Photon bbox），找不到才放寬全台；不在收錄範圍的標「收錄範圍外」
+  let TY = [24.40, 120.95, 25.15, 121.55], TYN = '桃園市';
+  function setTY(C) {
+    const f = regionAt(C), rs = (S.ix && S.ix.regions) || [], r = (f && rs.find(x => x.id === f.id)) || rs.find(x => x.bbox && C[0] >= x.bbox[0] && C[0] <= x.bbox[2] && C[1] >= x.bbox[1] && C[1] <= x.bbox[3]) || rs[0];
+    if (r && r.bbox) { TY = r.bbox; TYN = r.name || '這一區'; }
+  }
   const inTY = ll => ll[0] >= TY[0] && ll[0] <= TY[2] && ll[1] >= TY[1] && ll[1] <= TY[3];
+  const inAny = ll => inRegion(keyOf(...tileIdx(ll[0], ll[1])));
   async function nominatim(q, bounded) {
     const u = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&countrycodes=tw&accept-language=zh-TW' + (bounded ? '&viewbox=' + TY[1] + ',' + TY[2] + ',' + TY[3] + ',' + TY[0] + '&bounded=1' : '') + '&q=' + encodeURIComponent(q);
     const r = await fetch(u, { headers: { Accept: 'application/json' } });
@@ -1180,11 +1335,12 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
   }
   async function geocode(q, C) {
     let out = [], err = '';
+    setTY(C);
     try { out = await nominatim(q, true); } catch (e) { err = e.message || '連不上'; }
     if (!out.length) { try { out = (await photon(q, C)).filter(o => inTY(o.ll)); } catch (e) { err = err || e.message || '連不上'; } }
     if (!out.length) { try { out = await nominatim(q, false); } catch (e) { err = err || e.message || '連不上'; } }
     out = out.filter(o => isFinite(o.ll[0]) && isFinite(o.ll[1]));
-    out.forEach(o => { o.out = !inTY(o.ll); o.d = dist(C, o.ll); });
+    out.forEach(o => { o.out = !inAny(o.ll); o.far = !inTY(o.ll); o.d = dist(C, o.ll); });
     out.sort((a, b) => (a.out - b.out) || (a.d - b.d));
     if (!out.length && err) throw new Error(err);
     return out;
@@ -1202,12 +1358,13 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
     const m0 = q.match(/^\s*(-?\d{1,2}\.\d+)\s*[, ，]\s*(-?\d{2,3}\.\d+)\s*$/);
     if (m0) { closeRes(); setPoint([+m0[1], +m0[2]], '座標 ' + (+m0[1]).toFixed(5) + ', ' + (+m0[2]).toFixed(5), false); return; }
     const C = qc(), from = FOCUS ? '物件' : S.point ? '查詢點' : '畫面中心';
-    sres.replaceChildren(E('div', { className: 'h' }, '搜尋中…' + (NAMES ? '' : '（第一次要下載全區店名索引，約 0.7 MB）'))); sres.hidden = false;
+    sres.replaceChildren(E('div', { className: 'h' }, '搜尋中…' + (NAMES.size ? '' : '（第一次要下載這一區的店名索引，約 1 MB）'))); sres.hidden = false;
     const m = SearchCore.matcher(q, S.brands);
     let hits = [], nerr = '';
+    const here = regionAt(C);
     try {
-      await loadNames();
-      SearchCore.decode(NAMES, x => { if (m.test(x.name)) { x.d = dist(C, [x.lat, x.lon]); hits.push(x); } });
+      const doc = await loadNames(here);
+      SearchCore.decode(doc, x => { if (m.test(x.name)) { x.d = dist(C, [x.lat, x.lon]); hits.push(x); } });
     } catch (err) {   // 索引讀不到：退回只找已載入的格子
       nerr = err.message || '讀不到';
       for (const [key, rows] of S.tiles) for (const r of rows) if (r[2] && m.test(r[2])) hits.push({ name: r[2], lat: r[0], lon: r[1], cls: clsOf(r), key, d: dist(C, [r[0], r[1]]) });
@@ -1223,11 +1380,12 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
       });
       if (scKids.length) scKids.unshift(E('div', { className: 'h' }, '情境'));
     }
-    const kids = [];
+    const kids = [], others = nameFiles().filter(f => !here || f.id !== here.id);
+    let otherAt = '';
     const showHits = n => {
       kids.length = 0;
       if (hits.length) {
-        kids.push(E('div', { className: 'h' }, (m.brand ? '連鎖「' + m.brand.name + '」' : '店名有「' + q + '」') + '：' + hits.length + ' 筆，離' + from + '近的先列' + (nerr ? '（店名索引讀不到，只找畫面附近）' : '（全區已收錄的點）')));
+        kids.push(E('div', { className: 'h' }, (m.brand ? '連鎖「' + m.brand.name + '」' : '店名有「' + q + '」') + '：' + hits.length + ' 筆，離' + from + '近的先列' + (nerr ? '（店名索引讀不到，只找畫面附近）' : '（' + (otherAt || (here && here.name) || '這一區') + '已收錄的點）')));
         hits.slice(0, n).forEach(x => {
           const ci = S.cls.get(x.cls), dn = SearchCore.nearestDistrict(x.lat, x.lon, DISTRICTS, dist);
           kids.push(resBtn((ci ? ci.icon + ' ' : '') + x.name, [ci ? ci.name : '', dn ? '約' + dn : '', '離' + from + ' ' + fmtD(x.d)].filter(Boolean).join('・'), () => goHit(x)));
@@ -1239,16 +1397,26 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
     const paint = () => {
       const out = scKids.concat(kids);
       if (geo && geo.length) {
-        out.push(E('div', { className: 'h' }, '地址／地名（OpenStreetMap；先找桃園）'));
+        out.push(E('div', { className: 'h' }, '地址／地名（OpenStreetMap；先找' + TYN + '）'));
         geo.forEach(g => {
           const b = resBtn(g.t, (g.out ? '' : '離' + from + ' ' + fmtD(g.d) + '・') + g.s, () => setPoint(g.ll, g.t, false));
-          if (g.out) b.prepend(E('span', { className: 'out' }, '桃園以外｜'));
+          if (g.out) b.prepend(E('span', { className: 'out' }, '收錄範圍外｜'));
           out.push(b);
         });
-        if (geo.some(g => g.out)) out.push(E('div', { className: 'h out' }, '桃園裡找不到，上面是全台搜尋的結果'));
+        if (geo.some(g => g.far)) out.push(E('div', { className: 'h out' }, TYN + '裡找不到，上面是全台搜尋的結果'));
       } else if (geo === null && m.brand) {
         out.push(E('button', { type: 'button', className: 'more', onclick: async ev => { ev.stopPropagation(); await runGeo(); } }, '也查地址／地名'));
       }
+      if (others.length && !otherAt) out.push(E('div', { className: 'h' }, '店名只找' + ((here && here.name) || '這一區') + '；其他區：'), E('div', { className: 'chips' }, others.map(f => E('button', { type: 'button', className: 'btn sm', onclick: async ev => {
+        ev.stopPropagation(); ev.currentTarget.textContent = '載入中…';
+        try {
+          const doc = await loadNames(f); hits = [];
+          SearchCore.decode(doc, x => { if (m.test(x.name)) { x.d = dist(C, [x.lat, x.lon]); hits.push(x); } });
+          hits = SearchCore.rank(hits, m); otherAt = f.name; showHits(8);
+          if (!hits.length) kids.push(E('div', { className: 'h' }, f.name + '裡沒有收錄「' + q + '」'));
+        } catch (err) { kids.push(E('div', { className: 'h' }, f.name + '的店名索引讀不到')); }
+        paint();
+      } }, f.name))));
       if (!out.length) out.push(E('div', { className: 'h' }, gerr ? '地址搜尋失敗（' + gerr + '）：請確認網路，或改輸入座標（例：25.1165, 121.2440）' : '找不到。可以補上區、路名，或改輸入座標。'));
       sres.replaceChildren(...out); sres.hidden = false;
     };
@@ -1409,6 +1577,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
       await scanRows(keys, ll, R, (d, r) => { if (focusOk(r)) hits.push([d, r]); });
       if (hits.length >= 8) break;
     }
+    if (fGroups.some(g => g.set.has('primary') || g.set.has('junior'))) renderSchool($('#fschd'), ll, F.approx); else $('#fschd').replaceChildren();
     hits.sort((a, b) => a[0] - b[0]);
     $('#fstat').textContent = hits.length ? fmtD(R) + ' 內 ' + hits.length + ' 個，近的先列' + (hits.length > 30 ? '（列最近 30 個）' : '') : fmtD(R) + ' 內沒有收錄（未收錄≠沒有）';
     $('#flist').replaceChildren(...hits.slice(0, 30).map(([d, r]) => {

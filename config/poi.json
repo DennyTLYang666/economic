@@ -1,11 +1,15 @@
 {
-  "_說明": "地圖機能（OSM POI，pipeline/poi.py）。以格子為單位一次抓整格全部機能；每格 max_age_days 天內抓過就不再抓；每次日更只補「沒抓過或過期」的格子，最多 max_tiles_per_run 格，一次一個請求、每次間隔 interval_s 秒；429 依 backoff_429_s 退避後重試，還是 429 就停；403 立刻停；連續 max_consecutive_fail 格失敗也停；整段最多花 time_budget_s 秒。grid 是全台共用的格網原點與格子大小（度），改了會讓既有格子全部對不上，不要改。要加桃園以外的區域：在 regions 加一筆 {id, name, bbox:[南, 西, 北, 東]}（推 GitHub 前先問）。endpoints：Overpass 公用站，依序嘗試。enabled=false 整段略過。",
+  "_說明": "地圖機能（OSM POI，pipeline/poi.py）。以格子為單位一次抓整格全部機能；每格 max_age_days 天內抓過就不再抓；每次日更只補「沒抓過或過期」的格子，最多 max_tiles_per_run 格，一次一個請求、每次間隔 interval_s 秒；429 依 backoff_429_s 退避後重試，還是 429 就停；403 立刻停；連續 max_consecutive_fail 格失敗也停；整段最多花 time_budget_s 秒。grid 是全台共用的格網原點與格子大小（度），改了會讓既有格子全部對不上，不要改。2026-12-24 起五地：格子由 pipeline/mapbuild.py 每月用 OSM 整包檔一次做完（max_age_days 45＝每月那支漏跑時才輪到 Overpass 慢慢補）。要加其他區域：在 regions 加一筆 {id, name, bbox:[南, 西, 北, 東]}（推 GitHub 前先問）。endpoints：Overpass 公用站，依序嘗試。enabled=false 整段略過。",
   "enabled": true,
   "grid": {"origin_lat": 21.60, "origin_lon": 117.95, "tile": 0.04},
   "regions": [
-    {"id": "taoyuan", "name": "桃園市", "bbox": [24.40, 120.95, 25.15, 121.55]}
+    {"id": "taoyuan", "name": "桃園市", "bbox": [24.40, 120.95, 25.15, 121.55]},
+    {"id": "taipei", "name": "臺北市", "bbox": [24.96, 121.45, 25.21, 121.67]},
+    {"id": "newtaipei", "name": "新北市", "bbox": [24.67, 121.28, 25.30, 122.01]},
+    {"id": "hsinchu", "name": "新竹縣市", "bbox": [24.42, 120.87, 24.95, 121.42]},
+    {"id": "tainan", "name": "臺南市", "bbox": [22.88, 120.02, 23.42, 120.66]}
   ],
-  "max_age_days": 30,
+  "max_age_days": 45,
   "max_tiles_per_run": 20,
   "interval_s": 5,
   "backoff_429_s": [60, 180],

@@ -18,6 +18,7 @@ import io
 import json
 import math
 import re
+from pathlib import Path
 import time
 import urllib.error
 import urllib.request
@@ -141,6 +142,29 @@ def download(link, budget=MAX_SECONDS):
     except (urllib.error.URLError, OSError) as e:
         raise SourceError("門牌檔下載失敗：%s" % getattr(e, "reason", e))
     return bytes(buf)
+
+
+def download_file(link, path, budget=MAX_SECONDS):
+    """大檔（OSM 整包）：直接寫進檔案，不佔記憶體；寫完才改名。"""
+    part = Path(str(path) + ".part")
+    t0, n = time.monotonic(), 0
+    req = urllib.request.Request(link, headers={"User-Agent": UA, "Accept": "*/*"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r, open(part, "wb") as f:
+            want = int(r.headers.get("Content-Length") or 0)
+            while True:
+                chunk = r.read(1 << 20)
+                if not chunk:
+                    break
+                f.write(chunk)
+                n += len(chunk)
+                if time.monotonic() - t0 > budget:
+                    raise SourceError("下載超過 %d 秒（已下載 %d MB）" % (budget, n >> 20))
+    except (urllib.error.URLError, OSError) as e:
+        raise SourceError("下載失敗：%s" % getattr(e, "reason", e))
+    if n < 1 << 20 or (want and n != want):
+        raise SourceError("檔案不完整（%d／%d bytes）" % (n, want))
+    part.replace(path)
 
 
 def fetch():

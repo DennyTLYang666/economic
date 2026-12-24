@@ -1,0 +1,75 @@
+{
+  "_說明": "國中小學區表（pipeline/school.py）。每學年一份，網址年年不同，不自動抓：每年 3～6 月各教育局公告新學年度後，把檔案放到 mapbuild 的 <src>/school/（檔名照 files），改這裡的 year、url，再跑 python -m pipeline.mapbuild --src <src> --only city。year：p 國小、j 國中的學年度（畫面會標）。",
+  "cities": {
+    "taoyuan": {
+      "year": {
+        "p": 115,
+        "j": 115
+      },
+      "src": "桃園市政府教育局 各區國民中小學學區一覽表",
+      "url": "https://www.tyc.edu.tw/",
+      "files": [
+        "tyc/<區名>.pdf"
+      ]
+    },
+    "taipei": {
+      "year": {
+        "p": 115,
+        "j": 115
+      },
+      "src": "臺北市政府教育局 國民中小學學區",
+      "url": "https://www.doe.gov.taipei/",
+      "files": [
+        "tpe_primary.csv",
+        "tpe_junior.csv"
+      ]
+    },
+    "newtaipei": {
+      "year": {
+        "p": 115,
+        "j": 115
+      },
+      "src": "新北市政府教育局 各公立國民中小學學區一覽表",
+      "url": "https://www.ntpc.edu.tw/",
+      "files": [
+        "ntpc_primary.pdf",
+        "ntpc_junior.pdf"
+      ]
+    },
+    "hsinchu_city": {
+      "year": {
+        "p": 114,
+        "j": 114
+      },
+      "src": "新竹市政府教育處 國中小學區",
+      "url": "https://www.hc.edu.tw/",
+      "files": [
+        "hcc_primary.csv",
+        "hcc_junior.csv"
+      ]
+    },
+    "hsinchu_county": {
+      "year": {
+        "p": 115,
+        "j": 115
+      },
+      "src": "新竹縣政府教育局 國民中小學學區",
+      "url": "https://www.hsinchu.gov.tw/",
+      "files": [
+        "hcc_junior.pdf"
+      ]
+    },
+    "tainan": {
+      "year": {
+        "p": 115,
+        "j": 115
+      },
+      "src": "臺南市政府教育局 國民中小學學區一覽表",
+      "url": "https://www.tn.edu.tw/",
+      "files": [
+        "tnn_primary.pdf",
+        "tnn_junior.pdf"
+      ]
+    }
+  }
+}

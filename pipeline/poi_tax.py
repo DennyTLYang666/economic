@@ -56,7 +56,8 @@ CLS = [
     ("carrepair", "汽車保養維修", "🔧", "car"), ("motoshop", "機車行", "🛵", "car"), ("wash", "洗車", "🚿", "car"), ("rental", "租車計程車", "🚕", "car"),
     ("cardeal", "汽車展售", "🚗", "car"),
     # 交通
-    ("train", "火車站", "🚆", "rail"), ("hsr", "高鐵站", "🚄", "rail"), ("mrt", "捷運機場線", "🚇", "rail"),
+    ("train", "火車站", "🚆", "rail"), ("hsr", "高鐵站", "🚄", "rail"), ("mrt", "捷運輕軌站", "🚇", "rail"), ("exit", "捷運出口", "🚇", "rail"),
+    ("ic", "交流道", "🛣️", "road"),
     ("stop", "公車站牌", "🚏", "bus"), ("terminal", "轉運站", "🚌", "bus"),
     ("carpark", "停車場", "🅿️", "parking"), ("roadside", "路邊停車格", "🅿️", "parking"), ("motopark", "機車停車", "🛵", "moto"),
     ("gas", "加油站", "⛽", "fuel"), ("ev", "充電站", "🔌", "fuel"), ("ubike", "公共自行車", "🚲", "bike"),
@@ -91,7 +92,7 @@ FOOD_CLS = [c[0] for c in CLS if c[3] in FOOD_SUBS]
 DEFAULT_CLS = {"meal": "meal_other", "noodle": "noodle", "breakfast": "breakfast", "fastfood": "fastfood_other", "snack": "snack_other",
                "drink": "drink_other", "cafe": "coffee", "sweet": "cake", "gift": "gift", "bar": "bar",
                "conv": "conv_other", "market": "supermarket", "shop": "shop_other", "service": "service_other", "bank": "bank", "car": "carrepair",
-               "rail": "train", "bus": "stop", "parking": "carpark", "moto": "motopark", "fuel": "gas", "bike": "ubike",
+               "rail": "train", "road": "ic", "bus": "stop", "parking": "carpark", "moto": "motopark", "fuel": "gas", "bike": "ubike",
                "hospital": "hospital", "clinic": "general", "pharmacy": "pharmacy", "care": "social",
                "school": "school_other", "tutor": "cram", "gov": "office", "toilet": "toilet",
                "worship": "worship_other", "park": "park", "sight": "sight", "stay": "hotel", "fun": "fun_other", "other": "other"}
@@ -246,7 +247,7 @@ KIND_CLS = {
     "beverages": "tea", "bubble_tea": "tea", "tea": "teahouse", "coffee": "coffee", "deli": "snack_other", "food_court": "meal_other",
     "convenience": "conv_other", "supermarket": "supermarket", "wholesale": "hyper", "mall": "mall", "department_store": "mall",
     "marketplace": "trad", "greengrocer": "fresh", "butcher": "fresh", "seafood": "fresh",
-    "station": "train", "halt": "train", "subway_entrance": "mrt", "tram_stop": "mrt", "bus_stop": "stop", "bus_station": "terminal",
+    "station": "train", "halt": "train", "subway_entrance": "exit", "motorway_junction": "ic", "tram_stop": "mrt", "bus_stop": "stop", "bus_station": "terminal",
     "parking": "carpark", "parking_entrance": "carpark", "motorcycle_parking": "motopark", "fuel": "gas", "charging_station": "ev", "bicycle_rental": "ubike",
     "hospital": "hospital", "dentist": "dental", "physiotherapist": "rehab", "rehabilitation": "rehab", "alternative": "tcm",
     "clinic": "general", "doctors": "general", "doctor": "general", "centre": "general",
@@ -467,6 +468,10 @@ def fine(sub, kind, name, tags=None):
             cls = "roadside"
         elif sub == "parking" and str(tags.get("motorcycle") or "").lower() in ("designated", "only") and str(tags.get("motorcar") or "").lower() in ("no", ""):
             cls = "motopark" if str(tags.get("motorcar") or "").lower() == "no" else None
+        elif sub == "rail" and kind != "subway_entrance" and (str(tags.get("station") or "") in ("subway", "light_rail", "monorail") or "捷運" in str(tags.get("network") or "")):
+            cls = "mrt"   # 臺北、新北的站名只寫「北投」「板新」，靠標籤認
+        elif sub == "rail" and "高速鐵路" in str(tags.get("network") or "") + str(tags.get("operator") or "") + str(tags.get("network") or "").replace("高鐵", "高速鐵路"):
+            cls = "hsr"
         elif sub == "rail" and BUS_NAME.search(name) and not RAIL_NAME.search(name):   # 客運站常被標成 station
             cls, guessed = "terminal", True
         elif sub == "clinic" and str(tags.get("healthcare:speciality") or "").startswith(("traditional_chinese", "acupuncture")):
@@ -508,11 +513,11 @@ MODES = [
     ("visit", "業務跑點", "💼", "停車、超商、吃飯、咖啡、廁所、ATM：跑客戶時最常找的", _CONV + _EAT + ["coffee", "teahouse", "tea", "carpark", "motopark", "gas", "toilet", "atm", "bank", "post", "roadside"], [
         ("停車場", ["carpark"], False), ("路邊停車格", ["roadside"], False), ("機車停車", ["motopark"], False), ("超商", _CONV, False), ("吃飯", _EAT, False),
         ("咖啡（可坐）", ["coffee", "teahouse"], False), ("廁所", ["toilet"], False), ("ATM／銀行", ["atm", "bank"], False), ("加油站", ["gas"], False)]),
-    ("home", "買房看環境", "🏡", "學校、市場、公園、交通、醫療、家電家具：買方看生活圈", _SCHOOL + _MARKET + _PARK + _CONV + ["train", "hsr", "mrt", "terminal", "stop", "hospital", "general", "dental", "pharmacy", "drugstore",
+    ("home", "買房看環境", "🏡", "學校、市場、公園、交通、醫療、家電家具：買方看生活圈", _SCHOOL + _MARKET + _PARK + _CONV + ["train", "hsr", "mrt", "ic", "terminal", "stop", "hospital", "general", "dental", "tcm", "pharmacy", "drugstore",
         "elec", "home", "bank", "post", "police", "library", "office", "temple", "shrine", "funeral", "gas", "carpark"], [
         ("幼兒園", ["kinder"], False), ("國小", ["primary"], False), ("國中", ["junior"], False), ("高中職", ["senior"], False),
         ("傳統市場", ["trad"], False), ("超市量販", ["supermarket", "hyper"], False), ("公園", ["park", "playground"], False),
-        ("火車／高鐵／捷運", ["train", "hsr", "mrt"], False), ("公車站", ["stop", "terminal"], False), ("醫院", ["hospital"], False), ("診所", ["general", "dental", "tcm"], False),
+        ("火車／高鐵／捷運", ["train", "hsr", "mrt"], False), ("公車站", ["stop", "terminal"], False), ("交流道", ["ic"], False), ("醫院", ["hospital"], False), ("診所", ["general", "dental", "tcm"], False), ("藥局", ["pharmacy"], False),
         ("家電 3C", ["elec"], False), ("家具家居五金", ["home"], False), ("超商", _CONV, False),
         ("宮廟", ["temple", "shrine"], True), ("禮儀殯葬", ["funeral"], True), ("加油站", ["gas"], True)]),
     ("care", "保險服務", "🛡️", "醫院、診所、藥局、長照、公所、銀行郵局：服務客戶會用到", ["hospital", "general", "dental", "tcm", "rehab", "pharmacy", "drugstore", "elder", "child", "social",
@@ -600,12 +605,13 @@ BRAND_NOTE_OFFICIAL = "「官方品牌」＝這個點在 OpenStreetMap 標了該
 FOCUS = [
     ("parking", "停車", "🅿️", ["車位", "停車", "停車位", "停車場", "park"], ["carpark", "roadside", "motopark"],
      [("汽車", ["carpark", "roadside"]), ("機車", ["motopark"])],
-     "停車場來自 OpenStreetMap 與桃園市政府「停車率（路外、路邊）」開放資料；市府資料只有總車位數，不是即時空位。OSM 很少標路邊停車格，沒列出≠沒有。收費、開放時間沒標＝未知。"),
+     "停車場來自 OpenStreetMap 與桃園市政府「停車率（路外、路邊）」開放資料（其他縣市目前只有 OpenStreetMap）；市府資料只有總車位數，不是即時空位。OSM 很少標路邊停車格，沒列出≠沒有。收費、開放時間沒標＝未知。"),
     ("school", "學校", "🏫", ["學校", "學區"], _SCHOOL, [("幼兒園", ["kinder"]), ("國小", ["primary"]), ("國中", ["junior"]), ("高中職", ["senior"])],
-     "學區要以教育局公告為準；這裡只有直線距離。"),
+     "學區依各縣市教育局學區表＋門牌里鄰判斷，只供參考；設籍先後、額滿改分發以學校與教育局公告為準。清單的學校是直線距離，不等於學區。"),
     ("market", "買菜", "🛒", ["市場", "買菜", "超市"], _MARKET, [("傳統市場", ["trad", "fresh"]), ("超市量販", ["supermarket", "hyper", "mall"])], ""),
     ("park", "公園運動", "🌳", ["公園", "運動"], _PARK, [], ""),
-    ("transit", "交通", "🚉", ["交通", "車站", "公車"], ["train", "hsr", "mrt", "terminal", "stop"], [("火車高鐵捷運", ["train", "hsr", "mrt"]), ("公車", ["terminal", "stop"])], ""),
+    ("transit", "交通", "🚉", ["交通", "車站", "公車", "交流道"], ["train", "hsr", "mrt", "ic", "terminal", "stop"],
+     [("火車高鐵捷運", ["train", "hsr", "mrt"]), ("公車", ["terminal", "stop"]), ("交流道", ["ic"])], "交流道位置是出入口的平均位置，只供抓距離；系統交流道不能下平面道路。"),
     ("medical", "醫療", "🏥", ["醫療", "看病", "醫院", "診所"], ["hospital", "general", "dental", "tcm", "pharmacy"], [("醫院", ["hospital"]), ("診所", ["general", "dental", "tcm"]), ("藥局", ["pharmacy"])], ""),
     ("conv", "超商", "🏪", ["超商", "便利商店"], _CONV, [], ""),
     ("eat", "吃飯", "🍛", ["吃飯", "餐廳"], _EAT, [], ""),

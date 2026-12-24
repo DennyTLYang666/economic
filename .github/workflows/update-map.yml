@@ -1,0 +1,41 @@
+name: 更新地圖底圖（每月）
+
+# 五地地圖整批更新：OSM 整包檔（底圖、交流道）＋健保特約診所藥局＋門牌里鄰。只 commit 資料，不部署；
+# 下一次每小時的 update.yml 會照常部署（不要在這裡或另外寫 on: push 的部署流程）。
+# 學區表每學年一次、由人在本機跑 pipeline.mapbuild 更新（見 config/school.json），這裡沿用 repo 裡的 sch_*.js。
+on:
+  schedule:
+    - cron: "20 18 4 * *"   # 每月 5 日台灣時間 02:20
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: eco-data-update
+  cancel-in-progress: false
+
+jobs:
+  map:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-map.txt
+      - name: 下載並重做
+        run: python -m pipeline.mapbuild --src "$RUNNER_TEMP/eco-src" --fetch --workers 2
+      - name: 存回 repo
+        run: |
+          git config user.name "eco-bot"
+          git config user.email "eco-bot@users.noreply.github.com"
+          git add -A data/series data/site
+          if git diff --cached --quiet; then echo "沒有變動"; exit 0; fi
+          git commit -m "data: map $(TZ=Asia/Taipei date +'%Y-%m-%d')"
+          for i in 1 2 3; do
+            git pull --rebase --autostash origin "${GITHUB_REF_NAME}" && git push origin "HEAD:${GITHUB_REF_NAME}" && exit 0
+            sleep 10
+          done
+          exit 1

@@ -25,6 +25,7 @@ SMALL = {"id": "t", "name": "測試區", "bbox": [24.961, 121.211, 25.039, 121.2
 
 def cfg_with(**kw):
     doc = json.loads((REPO / "config" / "poi.json").read_text(encoding="utf-8"))
+    doc["regions"], doc["max_age_days"] = doc["regions"][:1], 30   # 這些測試只看桃園、30 天；設定檔 2026-12-24 起是五地、45 天
     doc.update(kw)
     return poi.load_cfg(doc)
 
@@ -180,13 +181,15 @@ class Pipeline(Base):
         return getattr(mock_server.H, "overpass_calls", 0)
 
     def test_daily_limit_and_meta(self):
+        total = len(poi.all_keys(poi.load_cfg(json.loads((self.tmp / "config" / "poi.json").read_text(encoding="utf-8")))))
+        self.assertGreater(total, 285)           # 五地（2026-12-24 起）
         self.assertEqual(self.daily(), 0)
         idx = self.idx()
         self.assertEqual(len(idx["tiles"]), 20)  # 每次最多 20 格
-        self.assertEqual(idx["summary"]["pending"], 285 - 20)
+        self.assertEqual(idx["summary"]["pending"], total - 20)
         self.assertEqual(idx["source"]["license"], "ODbL 1.0")
         m = self.doc("meta")["sources"]["poi"]
-        self.assertEqual((m["ok"], m["fetched"], m["failed"], m["due"]), (True, 20, 0, 285))
+        self.assertEqual((m["ok"], m["fetched"], m["failed"], m["due"]), (True, 20, 0, total))
         self.assertEqual(m["summary"]["pois"], 20 * 26)
         self.assertTrue((self.tmp / "data" / "site" / "poi" / "LICENSE.md").exists())
 
