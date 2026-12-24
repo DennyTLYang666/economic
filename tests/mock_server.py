@@ -313,6 +313,11 @@ class H(BaseHTTPRequestHandler):
             return self._send(200, ("\n".join(rows) + "\n").encode("utf-8-sig"), "text/csv; charset=utf-8")
         if u.path == "/addr/csv":
             return self._send(200, addr_csv().encode("utf-8-sig"), "text/csv; charset=utf-8")
+        if u.path.startswith("/fnp/"):  # 國有財產署（假資料）；MOCK_FNP_DOWN=1 回 500
+            if os.environ.get("MOCK_FNP_DOWN"):
+                return self._send(500, b"down", "text/plain")
+            from test_fnp import RAW
+            return self._send(200, json.dumps(RAW[u.path[5:]], ensure_ascii=False).encode("utf-8"))
         if u.path == "/weather":  # 天氣預報（Open-Meteo 格式，假資料）；地點幾個就回幾筆；MOCK_WEATHER_DOWN=1 回 500
             if os.environ.get("MOCK_WEATHER_DOWN"):
                 return self._send(500, b"down", "text/plain")
@@ -348,6 +353,16 @@ class H(BaseHTTPRequestHandler):
             import fund_fixtures as ff
             part = ff.split_nanshan(ff.rows(2, per_seed=2, co="nanshan", with_extra=True))[int((q.get("m") or ["0"])[0])]
             return self._send(200, json.dumps({"ResultSet": {"ExpireTime": "x", "DataLength": len(part), "Result": part}}, ensure_ascii=False))
+        if u.path.startswith("/nav/"):  # 南山歷史淨值；MOCK_NAV_FAIL=1 回 500；代碼 NS001 沒有資料（官網回一個 \\x00）
+            if os.environ.get("MOCK_NAV_FAIL"):
+                return self._send(500, "down")
+            from datetime import date as _d, timedelta as _t
+            end, a = _d.fromisoformat(q["d"][0]), q["a"][0]
+            if a == "NS001":
+                return self._send(200, b"\x00", "text/html")
+            ds = [d for d in (end - _t(days=k) for k in range(365, -1, -1)) if d.weekday() < 5]
+            body = ",".join(d.strftime("%Y%m%d") for d in ds) + " " + ",".join("%.4f" % (10 + i * 0.01) for i in range(len(ds))) + " <!--x-->"
+            return self._send(200, body, "text/html")
         if u.path == "/news":
             if os.environ.get("MOCK_NEWS_FAIL") == "1":
                 return self._send(503, "down")
@@ -480,10 +495,11 @@ def env_for(srv):
     base = "http://127.0.0.1:%d" % srv.server_address[1]
     return {"ECO_URL_YAHOO": base + "/yahoo", "ECO_URL_FRED": base + "/fred", "ECO_URL_CALENDAR": base + "/cal/this",
             "ECO_URL_CALENDAR_NEXT": base + "/cal/next", "ECO_URL_NDC_META": base + "/ndc/meta", "ECO_URL_NEWS": base + "/news", "ECO_URL_POLYMARKET": base + "/poly", "ECO_URL_AI": base + "/ai",
-            "ECO_URL_FUND_TLIFE": base + "/fund/tlife", "ECO_URL_TWSE_INST": base + "/twse", "ECO_URL_ESUN_FX": base + "/esun", "ECO_URL_TAIFEX_FUT": base + "/taifex", "ECO_URL_FUND_NANSHAN": base + "/fund/nanshan",
+            "ECO_URL_FUND_TLIFE": base + "/fund/tlife", "ECO_URL_TWSE_INST": base + "/twse", "ECO_URL_ESUN_FX": base + "/esun", "ECO_URL_TAIFEX_FUT": base + "/taifex", "ECO_URL_FUND_NANSHAN": base + "/fund/nanshan", "ECO_URL_NAV_NANSHAN": base + "/nav/",
             "ECO_URL_ADDR_META": base + "/addr/meta",
             "ECO_URL_BROKER_TY": base + "/broker/ty", "ECO_URL_BROKER_MOI": base + "/broker/moi", "ECO_URL_BROKER_BRANCH": base + "/broker/branch",
-            "ECO_URL_WEATHER": base + "/weather", "ECO_URL_OVERPASS": base + "/overpass", "ECO_POI_INTERVAL": "0",
+            "ECO_URL_WEATHER": base + "/weather", "ECO_URL_FNP_SALE": base + "/fnp/FNP_SALE", "ECO_URL_FNP_PLAN": base + "/fnp/FNP_PLAN",
+            "ECO_URL_FNP_LEFT": base + "/fnp/FNP_LEFT", "ECO_URL_OVERPASS": base + "/overpass", "ECO_POI_INTERVAL": "0",
             "ECO_URL_FOOD_TOUR": base + "/food/tour", "ECO_URL_FOOD_FDA": base + "/food/fda", "ECO_URL_PARKING_TY": base + "/parking"}
 
 

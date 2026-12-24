@@ -36,8 +36,13 @@ URLS = {
     "WEATHER": "https://api.open-meteo.com/v1/forecast",
     "FOOD_TOUR": "https://media.taiwan.net.tw/XMLReleaseAll_public/v2.0/Zh_tw/Restaurant-json.zip",  # 觀光資訊資料庫 餐飲（data.gov.tw 7779；見 pipeline/food.py）
     "FOOD_FDA": "https://data.fda.gov.tw/data/opendata/export/97/csv",  # 食品業者登錄資料集（data.gov.tw 8938，ZIP 內 CSV，約 17 MB）  # 天氣預報（給 CRM；見 pipeline/weather.py）
+    # 國有財產署 標售／預告標售／未標脫（給 CRM 案源；見 pipeline/fnp.py）
+    "FNP_SALE": "https://od.fnp.gov.tw/api/JSON/9655",
+    "FNP_PLAN": "https://od.fnp.gov.tw/api/JSON/13145",
+    "FNP_LEFT": "https://od.fnp.gov.tw/api/JSON/9659",
     "PARKING_TY": "https://opendata.tycg.gov.tw/api/dataset/d8a0dbc5-42fc-49ba-a280-1700ff78427a/resource/552ed03e-8daf-4b5f-8c6a-b466d378833b/download",  # 桃園市 停車率（路外、路邊）（data.gov.tw 173678，CSV 約 2.6 MB；見 pipeline/parking.py）
     "FUND_NANSHAN": "https://ilp.nanshanlife.com.tw/w/custom/djjson/SearchProductJSON.djjson?P1=nanshan&P2=False&P3=False&P4=False&P5=0&P=0",
+    "NAV_NANSHAN": "https://ilp.nanshanlife.com.tw/w/bcd/",  # 南山基金歷史淨值（官網走勢圖用；見 pipeline/navhist.py）
 }
 
 

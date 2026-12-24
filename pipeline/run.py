@@ -16,7 +16,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import bankfx, brokers, build, chips, events, fetch, food, funds, news, newsfeed, outlook, parking, poi, ratesprob, weather
+from . import bankfx, brokers, build, chips, events, fetch, fnp, food, funds, navhist, news, newsfeed, outlook, parking, poi, ratesprob, weather
 from .common import ROOT, TZ, SourceError, atomic_write, load_series, merge_bars, save_series, write_pair
 
 MIN_OK_RATIO = 0.5  # 報價成功的標的低於這個比例，視為整體失敗，不更新網站
@@ -128,6 +128,9 @@ def main(argv=None):
     wcfg = weather.load_cfg(read_json(root / "config" / "weather.json"))
     plan_weather = not args.offline and wcfg.get("enabled") is not False and bool(wcfg["locations"])  # 每次都抓（只有 1 個請求）
     old_w = read_json(out / "weather.json")
+    fnp_cfg = fnp.load_cfg(read_json(root / "config" / "fnp.json"))
+    old_g = read_json(out / "fnp.json")
+    plan_fnp = not args.offline and fnp_cfg["enabled"] is not False and bool(fnp_cfg["cities"]) and (args.mode == "daily" or not old_g)  # 3 個請求；一天一次就夠
     pcfg = poi.load_cfg(read_json(root / "config" / "poi.json"))
     plan_poi = (not args.offline and args.poi != "no" and pcfg["enabled"] is not False and bool(pcfg["regions"])
                 and (args.poi == "yes" or args.mode == "daily"))  # 盤中快照不抓（只佈署上一次日更的結果）
@@ -138,14 +141,15 @@ def main(argv=None):
     kcfg = parking.load_cfg(read_json(root / "config" / "parking.json"))
     plan_park = (not args.offline and args.food != "no" and kcfg["enabled"] is not False and bool(pcfg["regions"])
                  and (args.food == "yes" or (args.mode == "daily" and parking.due(kcfg, root, now))))
-    prog = Progress(2 + (0 if args.offline else 6) + (1 if full else 0) + int(plan_funds) + 2 * int(plan_news) + int(plan_brokers) + int(plan_weather)
+    prog = Progress(2 + (0 if args.offline else 6) + (1 if full else 0) + 2 * int(plan_funds) + 2 * int(plan_news) + int(plan_brokers) + int(plan_weather) + int(plan_fnp)
                     + int(plan_poi) + int(plan_food) + int(plan_park))
     status, problems = {}, []
     src = {"yahoo": {"ok": 0, "fail": 0, "errors": []}, "fred": {"ok": 0, "fail": 0, "errors": []},
            "calendar": {"ok": False, "error": None, "note": None}, "news": {"ok": None, "errors": 0},
-           "funds": {"ok": None, "errors": []}, "rates": {"ok": None},
+           "funds": {"ok": None, "errors": []}, "navhist": {"ok": None, "error": None}, "rates": {"ok": None},
            "brokers": {"ok": None, "error": None, "updated": (old_b or {}).get("updated")},
            "weather": {"ok": None, "error": None, "updated": (old_w or {}).get("updated")},
+           "fnp": {"ok": None, "error": None, "updated": (old_g or {}).get("updated")},
            "poi": {"ok": None, "error": None, "updated": (old_p or {}).get("updated"), "summary": (old_p or {}).get("summary")},
            "poi_extra": {"ok": None, "error": None, "updated": (food.read_doc(root) or {}).get("updated")},
            "parking": {"ok": None, "error": None, "updated": (parking.read_doc(root) or {}).get("updated")}}
@@ -312,6 +316,17 @@ def main(argv=None):
                 src["funds"]["ok"] = False
                 src["funds"]["errors"].append("基金整理失敗：%s" % str(e)[:160])
         problems += src["funds"]["errors"]
+        prog.stage("南山基金歷史淨值")
+        if raw.get("nanshan"):
+            try:  # 加值資料（技術指標用）：失敗就沿用上一版
+                nav_doc, nav_note, nav_warn = navhist.update(read_json(out / "funds_nanshan_nav.json"), raw["nanshan"], today, now, pause=args.pause, on_item=prog.tick)
+                docs["funds_nanshan_nav"] = nav_doc
+                src["navhist"] = {"ok": not nav_warn, "error": nav_warn[0] if nav_warn else None}
+                problems += nav_warn
+                prog.note(nav_note)
+            except (SourceError, ValueError, KeyError, TypeError) as e:
+                src["navhist"] = {"ok": False, "error": str(e)[:160]}
+                problems.append("南山歷史淨值失敗，沿用上一版：%s" % str(e)[:140])
     elif old_funds:  # 這次不更新基金，但代理指數走勢要跟著報價更新太貴；沿用上一版即可
         src["funds"]["ok"] = None
 
@@ -378,6 +393,17 @@ def main(argv=None):
         except (SourceError, ValueError, KeyError, TypeError) as e:
             src["weather"].update(ok=False, error=str(e)[:200])
             problems.append("天氣預報：" + str(e)[:160])
+
+    # ---------- 國有財產署標售（給 CRM 案源管理；加值資料：失敗保留上一版） ----------
+    if plan_fnp:
+        prog.stage("國有財產署標售", len(fnp.SETS))
+        try:
+            gdoc = fnp.refresh(fnp_cfg, now)
+            docs["fnp"] = gdoc
+            src["fnp"].update(ok=True, updated=gdoc["updated"], count=len(gdoc["items"]), counts=gdoc["counts"])
+        except (SourceError, ValueError, KeyError, TypeError) as e:
+            src["fnp"].update(ok=False, error=str(e)[:200])
+            problems.append("國產署標售：" + str(e)[:160])
 
     # ---------- 地圖機能：舊格式格子補小類（不連網；分類規則或欄位改版後，還沒重抓的格子先用類型＋店名換成新格式） ----------
     if (plan_poi or plan_food or plan_park) and old_p:

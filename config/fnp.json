@@ -1,0 +1,5 @@
+{
+  "_說明": "國有財產署 標售／預告標售／未標脫（給 CRM 案源管理）。cities＝只留這些縣市；enabled=false 整段略過。",
+  "enabled": true,
+  "cities": ["桃園市", "新北市"]
+}
