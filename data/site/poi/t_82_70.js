@@ -1,0 +1,1 @@
+window.ECO_JSONP&&window.ECO_JSONP("data/site/poi/t_82_70.json",[[24.41171,121.2429,"雪北山屋","other","alpine_hut","other","","other",""],[24.42337,121.25089,"素密達山屋","other","alpine_hut","other","","other",""],[24.42345,121.25094,"","other","toilets","toilet","","toilet",""]]);
