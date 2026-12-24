@@ -2,6 +2,7 @@ name: 更新地圖底圖（每月）
 
 # 五地地圖整批更新：OSM 整包檔（底圖、交流道）＋健保特約診所藥局＋門牌里鄰。只 commit 資料，不部署；
 # 下一次每小時的 update.yml 會照常部署（不要在這裡或另外寫 on: push 的部署流程）。
+# 有的政府主機擋國外 IP：連不上的那一項沿用上一版、其他照做，執行結果頁會有黃色警告（例：新竹市門牌，半年才更新一次，沿用沒關係）。
 # 學區表每學年一次、由人在本機跑 pipeline.mapbuild 更新（見 config/school.json），這裡沿用 repo 裡的 sch_*.js。
 on:
   schedule:
@@ -18,7 +19,7 @@ concurrency:
 jobs:
   map:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

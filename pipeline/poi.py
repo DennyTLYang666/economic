@@ -547,9 +547,19 @@ def prefer_gov_list(osm_rows, extra, limit_m=(120, 250)):
 
 def put_tile(d, key, osm_rows, extras, limit_m=80):
     """寫一格：OSM 的點＋這格的補充點（和 OSM 重複的不放）。回傳 index 的部分欄位 {n, x}。"""
+    # 只重做補充點時，被官方名冊取代的 OSM 點已經不在檔案裡 → 它的官網、品牌、藥妝分類從上一版的官方點接過來
+    old = {(r[0], r[1], r[2], r[5]): r for r in osm_rows if len(r) > 9 and r[6] in ("nhi", "mkt") and isinstance(r[9], dict)}
     osm_rows = [r for r in osm_rows if not (len(r) > 6 and r[6])]   # 第 7 欄有值＝補充點（重做時換新的）
     osm_rows, ex = prefer_gov_parking(osm_rows, (extras or {}).get(key) or [])
     osm_rows, ex = prefer_gov_list(osm_rows, ex)
+    for r in ex if old else ():
+        o = old.get((r[0], r[1], r[2], r[5])) if r[6] in ("nhi", "mkt") else None
+        if o:
+            more = {k: o[9][k] for k in ("w", "q") if k in o[9]}
+            if more:
+                r[9:] = [dict(more, **(r[9] if len(r) > 9 and isinstance(r[9], dict) else {}))]
+            if o[7] == "drugstore":
+                r[7] = "drugstore"
     add = dedupe(osm_rows, ex, limit_m)
     rows = osm_rows + add
     rows.sort(key=lambda p: (p[0], p[1], p[2]))

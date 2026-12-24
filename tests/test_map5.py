@@ -4,12 +4,17 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
+from contextlib import redirect_stdout
+from datetime import datetime
+from io import StringIO
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from pipeline import doors, gov_poi, lin, osm_pbf, poi, poi_tax, school  # noqa: E402
+from pipeline import doors, gov_poi, lin, mapbuild, osm_pbf, poi, poi_tax, school  # noqa: E402
 
 NODE = shutil.which("node")
 GRID = {"origin_lat": 21.6, "origin_lon": 117.95, "tile": 0.04}
@@ -170,6 +175,19 @@ class Gov(unittest.TestCase):
         self.assertEqual(poi.norm_extra(ex[0]), ex[0])
 
 
+    def test_reapply_keeps_osm_link(self):   # 只重做補充點（日更）時，官網與品牌不可掉
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        ex = {"84_84": [self.row(24.9903, "丁丁藥局", "pharmacy", "pharmacy", "nhi", {"h": "1" * 21})]}
+        osm = [self.row(24.99, "丁丁", "pharmacy", "drugstore", ex={"w": "https://a.example/", "q": "Q1"})]
+        first = poi.put_tile(d, "84_84", osm, ex)
+        a = json.loads((d / "t_84_84.json").read_text(encoding="utf-8"))
+        self.assertEqual((len(a), a[0][7], a[0][9]["q"]), (1, "drugstore", "Q1"))
+        self.assertEqual(poi.put_tile(d, "84_84", a, ex), first)
+        self.assertEqual(json.loads((d / "t_84_84.json").read_text(encoding="utf-8")), a)
+        self.assertEqual(ex["84_84"][0][9], {"h": "1" * 21})
+
+
 class Osm(unittest.TestCase):
     def test_same_filters_as_overpass(self):
         q = poi.build_query(24, 121, 25, 122, 90)
@@ -189,6 +207,73 @@ class Osm(unittest.TestCase):
         rows = [poi.to_poi({"lat": la, "lon": 121.3, "tags": {"highway": "motorway_junction", "name": n}}) for la, n in ((25.03, "桃園交流道"), (25.04, "桃園交流道"), (25.2, "桃園交流道"), (25.0, "五股轉接道"))]
         self.assertEqual([(r[0], r[2], r[7]) for r in poi.merge_junctions(rows)], [(25.035, "桃園交流道", "ic"), (25.2, "桃園交流道", "ic")])
         self.assertIn("ic", poi_tax.CLS_INFO)
+
+
+class Outage(unittest.TestCase):
+    """GitHub 上有的政府主機連不上（2026-12-24 新竹市逾時）：那一項沿用上一版，其他照做。"""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.root, self.src = self.tmp / "root", self.tmp / "src"
+        shutil.copytree(ROOT / "config", self.root / "config")
+        (self.root / "data" / "series").mkdir(parents=True)
+        self.d = self.root / "data" / "site" / "poi"
+        self.d.mkdir(parents=True)
+
+    @staticmethod
+    def work(city, dist, v, lat, lon, sch):
+        b = lin.Builder(GRID)
+        b.add(city, dist, v, 1, lat, lon)
+        return {"city": city, "lin": b.tiles(), "vil": {dist: {v: 9}}, "geo": {}, "centers": [[dist, lat, lon, 9]],
+                "school": {"schools": [["甲國小", "p", dist, ""], ["乙國中", "j", dist, ""]], "v": {dist: {v: [[0, 0, 0, ""], [0, 1, 0, ""]]}}, "unread": [], "cross": []} if sch else None}
+
+    def seed(self):
+        now = datetime(2026, 12, 1, tzinfo=poi.TZ)
+        ws = [self.work("taoyuan", "桃園區", "中正里", 24.99, 121.31, True), self.work("hsinchu_city", "東區", "育賢里", 24.80, 120.97, True)]
+        return mapbuild.write_cities(self.root, ws, {}, now)
+
+    def test_missing_city_is_kept(self):
+        old = self.seed()
+        files = {p.name: p.read_text(encoding="utf-8") for p in self.d.glob("*.js")}
+        new = mapbuild.write_cities(self.root, [self.work("taoyuan", "桃園區", "中山里", 24.99, 121.31, False)], {}, datetime(2027, 1, 5, tzinfo=poi.TZ))
+        self.assertEqual(new["cities"], old["cities"])                       # 學區清單不變
+        self.assertEqual(sorted(new["tiles"].items()), sorted(old["tiles"].items()))
+        self.assertEqual(sorted(x[0] for x in new["districts"]), ["新竹市 東區", "桃園區"])
+        now = {p.name: p.read_text(encoding="utf-8") for p in self.d.glob("*.js")}
+        self.assertEqual(set(now), set(files))
+        same = {f for f in files if files[f] == now[f]}
+        self.assertIn("sch_hsinchu_city.js", same)
+        self.assertEqual(len([f for f in files if f.startswith("l_")]) - len([f for f in same if f.startswith("l_")]), 1)   # 只有桃園那格換新
+        self.assertTrue(any("中山里" in t for t in now.values()))
+
+    def test_one_source_down_does_not_stop_others(self):
+        got = []
+
+        def door(cid, dst, budget=0):
+            got.append(cid)
+            if cid == "hsinchu_city":
+                raise mapbuild.SourceError("門牌檔下載失敗：timed out")
+        with mock.patch.object(doors, "fetch", door), mock.patch.object(mapbuild.addrgeo, "download", lambda u, b: b"x" * (2 << 20)), \
+                mock.patch.object(mapbuild.addrgeo, "download_file", mock.Mock(side_effect=mapbuild.SourceError("下載失敗：timed out"))), redirect_stdout(StringIO()):
+            bad = mapbuild.fetch(self.src)
+        self.assertEqual(set(got), set(doors.CITIES))
+        self.assertEqual(got.count("hsinchu_city"), 2)                       # 連不上會再試一次
+        self.assertEqual([b.split("：")[0] for b in bad], ["OSM 整包檔", "門牌 新竹市"])
+        self.assertTrue((self.src / "gov" / "clinic.csv").exists())
+
+    def test_everything_down_changes_nothing(self):
+        self.seed()
+        before = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+        out = StringIO()
+        with mock.patch.object(mapbuild, "fetch", lambda s: ["全部連不上"]), redirect_stdout(out):
+            self.assertEqual(mapbuild.main(["--root", str(self.root), "--src", str(self.src), "--fetch"]), 1)
+        self.assertIn("::warning::全部連不上", out.getvalue())
+        self.assertEqual({p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}, before)
+
+    def test_first_run_needs_data(self):      # repo 沒有上一版學區資料就不可做出一份沒有學區的地圖
+        with mock.patch.object(mapbuild, "fetch", lambda s: []), redirect_stdout(StringIO()), self.assertRaises(mapbuild.SourceError):
+            mapbuild.main(["--root", str(self.root), "--src", str(self.src), "--fetch"])
 
 
 if __name__ == "__main__":
