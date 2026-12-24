@@ -1251,8 +1251,8 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
       if (d < 6000) all.push(r);
       if (d < bd) { bd = d; best = r; }
     }
-    // 附近有兩所同名學校（不同縣市區）＝分不出是哪一所，不標
-    if (best && all.some(r => dist([best[0], best[1]], [r[0], r[1]]) > 800)) return null;
+    // 附近有兩所同名學校（不同縣市區），距離又差不多＝分不出是哪一所，不標
+    if (best && all.some(r => dist([best[0], best[1]], [r[0], r[1]]) > 800 && dist(ll, [r[0], r[1]]) < bd * 3)) return null;
     return best && { r: best, d: bd };
   }
   function schoolBox(res, ll, approx) {

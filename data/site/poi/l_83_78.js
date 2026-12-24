@@ -1,0 +1,1 @@
+window.ECO_JSONP&&window.ECO_JSONP("data/site/poi/l_83_78.js",{"k":"83_78","w":206,"m":3,"g":[["hsinchu_county","尖石鄉","新樂村",5,"fw9"],["hsinchu_county","尖石鄉","新樂村",6,"9vc,2ow,st,5en,5n,n3"],["hsinchu_county","尖石鄉","新樂村",8,"1no,1f3,ml,g0,13n,5t,5n,5m,a,2,bn"]]});

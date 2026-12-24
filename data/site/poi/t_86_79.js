@@ -1,0 +1,1 @@
+window.ECO_JSONP&&window.ECO_JSONP("data/site/poi/t_86_79.json",[[24.76659,121.39108,"神隱瀑布","culture","attraction","sight","","sight",""],[24.79847,121.41829,"林清美農場","transit","parking","parking","","carpark","fee"]]);

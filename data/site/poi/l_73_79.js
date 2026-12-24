@@ -1,0 +1,1 @@
+window.ECO_JSONP&&window.ECO_JSONP("data/site/poi/l_73_79.js",{"k":"73_79","w":206,"m":3,"g":[["hsinchu_city","香山區","朝山里",2,"3n1,5n,mt"],["hsinchu_city","香山區","海山里",1,"xs,5p,5q,5q,5q,5q,5q,5q,6,5k,5q,5q,bf,5q,gz,b9"],["hsinchu_city","香山區","海山里",2,"y5"]]});

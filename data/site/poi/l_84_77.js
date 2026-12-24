@@ -1,0 +1,1 @@
+window.ECO_JSONP&&window.ECO_JSONP("data/site/poi/l_84_77.js",{"k":"84_77","w":206,"m":3,"g":[["taoyuan","復興區","高義里",3,"tvg"],["taoyuan","復興區","高義里",6,"jv5,5a"],["hsinchu_county","尖石鄉","玉峰村",8,"6,44q,5p,1,5p,1,5p,1,3nj,148,1ae"]]});

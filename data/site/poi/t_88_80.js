@@ -1,0 +1,1 @@
+window.ECO_JSONP&&window.ECO_JSONP("data/site/poi/t_88_80.json",[[24.82225,121.48177,"大石壁","culture","attraction","sight","","sight",""],[24.82955,121.47806,"炭火營地","culture","camp_site","sight","","camp",""]]);

@@ -1,0 +1,1 @@
+window.ECO_JSONP&&window.ECO_JSONP("data/site/poi/l_64_43.js",{"k":"64_43","w":206,"m":3,"g":[["tainan","白河區","關嶺里",5,"1ra,gv,ht,md,6a,5c,n5,13j,mv,bj,5q,5n"],["tainan","白河區","關嶺里",14,"9gk,2uu,1f8,mz,1,5r,b4,2i4,2,5t,59,5u,5m,5w,5k,1,1,ms,azg"]]});

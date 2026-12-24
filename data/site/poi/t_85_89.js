@@ -1,0 +1,1 @@
+window.ECO_JSONP&&window.ECO_JSONP("data/site/poi/t_85_89.json",[[25.16072,121.37519,"","transit","parking","parking","","carpark","ps,apri"],[25.16269,121.37708,"","transit","parking","parking","","carpark","ps,apri"],[25.16733,121.38952,"","transit","parking","parking","","carpark","ps,apri"],[25.17063,121.38407,"防風林區","culture","park","park","","park",""]]);

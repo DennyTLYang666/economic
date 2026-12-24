@@ -1,0 +1,1 @@
+window.ECO_JSONP&&window.ECO_JSONP("data/site/poi/t_87_76.json",[[24.64188,121.445,"西村駐在所","culture","ruins","sight","","sight",""],[24.64251,121.44504,"桃園市宜蘭縣分界","other","boundary_stone","other","","other",""],[24.64526,121.43554,"","transit","parking","parking","","carpark",""],[24.65344,121.46981,"明池山莊停車場","transit","parking","parking","","carpark","ps"]]);

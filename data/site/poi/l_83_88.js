@@ -1,0 +1,1 @@
+window.ECO_JSONP&&window.ECO_JSONP("data/site/poi/l_83_88.js",{"k":"83_88","w":206,"m":3,"g":[["newtaipei","林口區","下福里",8,"17p"],["newtaipei","林口區","下福里",10,"qh,1,5q,5o,2,1,1"],["newtaipei","林口區","下福里",14,"m3,c1,m1,hc"]]});

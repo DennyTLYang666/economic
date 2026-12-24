@@ -1,0 +1,1 @@
+window.ECO_JSONP&&window.ECO_JSONP("data/site/poi/l_90_90.js",{"k":"90_90","w":206,"m":3,"g":[["newtaipei","石門區","乾華里",5,"vsa"],["newtaipei","石門區","乾華里",7,"tp2,b4,a,be,5o,bn,1ev,61,5r"],["newtaipei","石門區","山溪里",14,"tya,228"],["newtaipei","金山區","兩湖里",7,"q7y,141,bg,5,13t,5,3,5j,8,1,5h,8"],["newtaipei","金山區","重和里",13,"8qk,5l,4"]]});

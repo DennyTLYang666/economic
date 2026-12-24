@@ -1,0 +1,1 @@
+window.ECO_JSONP&&window.ECO_JSONP("data/site/poi/t_65_45.json",[[23.4272,120.56005,"灣潭社區活動中心","other","community_centre","gov","","community",""],[23.4367,120.57105,"福德宮","culture","place_of_worship","worship","","temple",""]]);

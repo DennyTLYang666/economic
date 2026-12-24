@@ -1,0 +1,1 @@
+window.ECO_JSONP&&window.ECO_JSONP("data/site/poi/t_88_92.json",[[25.28198,121.50804,"麟山鼻藻礁","culture","attraction","sight","","sight",""],[25.2901,121.50987,"石滬","culture","attraction","sight","","sight",""]]);

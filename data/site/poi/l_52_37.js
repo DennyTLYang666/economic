@@ -1,0 +1,1 @@
+window.ECO_JSONP&&window.ECO_JSONP("data/site/poi/l_52_37.js",{"k":"52_37","w":206,"m":3,"g":[["tainan","七股區","三股里",7,"mj8,hg,sr,1wr,fc,2,mw,5s,40o,5q"],["tainan","七股區","十份里",8,"15e,eq,3,3,q8,75,6k,cc,52,1hf,119,ib,di,cv,5r,4d,me,6d,h9,u,15a,gs,gs,lx,sn,24o,5q,1v4,mf,5f,66,at,bc,5l,1at,18n,nv,5k,gq,yl,404,h9"]]});

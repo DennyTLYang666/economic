@@ -1,0 +1,1 @@
+window.ECO_JSONP&&window.ECO_JSONP("data/site/poi/t_86_75.json",[[24.62611,121.39097,"三疊瀑布","culture","viewpoint","sight","","sight",""],[24.6308,121.41091,"嘎拉賀野溪溫泉","culture","attraction","sight","","sight",""],[24.63565,121.40562,"嘎拉賀溫泉停車場","transit","parking","parking","","carpark","ps,fee,apri"]]);

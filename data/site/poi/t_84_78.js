@@ -1,0 +1,1 @@
+window.ECO_JSONP&&window.ECO_JSONP("data/site/poi/t_84_78.json",[[24.73918,121.34764,"榮華派出所","other","police","gov","","police",""],[24.75592,121.31023,"那結山觀景點","culture","viewpoint","sight","","sight",""]]);

@@ -1,0 +1,1 @@
+window.ECO_JSONP&&window.ECO_JSONP("data/site/poi/t_89_71.json",[[24.47739,121.53517,"觀景台 1900m","culture","viewpoint","sight","","sight",""],[24.47834,121.5359,"茂興","transit","station","rail","","train",""],[24.47868,121.53668,"","other","toilets","toilet","","toilet",""]]);

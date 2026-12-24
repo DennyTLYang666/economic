@@ -1,0 +1,1 @@
+window.ECO_JSONP&&window.ECO_JSONP("data/site/poi/l_76_85.js",{"k":"76_85","w":206,"m":3,"g":[["taoyuan","新屋區","永興里",1,"5g,5r,1,1,5h,5v,5q,6,5l,2,2,az,d,3,57,4,5q,1,f,5q,mt,1,h6"],["taoyuan","新屋區","永興里",2,"13y,be,2,1,5o,5q,5q,1,1,5o,1,19r,ha,5p,5r"],["taoyuan","新屋區","永興里",3,"3hg,c,5r,5r,5p,13n,5o,hb,h6,mz,b,19p"]]});

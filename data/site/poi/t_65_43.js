@@ -1,0 +1,1 @@
+window.ECO_JSONP&&window.ECO_JSONP("data/site/poi/t_65_43.json",[[23.33452,120.55112,"南寮分校遺址","culture","ruins","sight","","sight",""],[23.33667,120.55538,"南寮福德宮","culture","place_of_worship","worship","","temple",""]]);

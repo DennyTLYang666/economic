@@ -1,0 +1,1 @@
+window.ECO_JSONP&&window.ECO_JSONP("data/site/poi/t_87_77.json",[[24.70949,121.43199,"","transit","parking","parking","","carpark",""],[24.70982,121.43998,"","other","toilets","toilet","","toilet",""],[24.71195,121.43987,"","other","toilets","toilet","","toilet",""]]);

@@ -1,0 +1,1 @@
+window.ECO_JSONP&&window.ECO_JSONP("data/site/poi/t_95_82.json",[[24.90199,121.76369,"妙音禪寺","culture","place_of_worship","worship","","temple",""],[24.90441,121.78839,"造林地界 4-12","other","boundary_stone","other","","other",""]]);

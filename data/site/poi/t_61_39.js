@@ -1,0 +1,1 @@
+window.ECO_JSONP&&window.ECO_JSONP("data/site/poi/t_61_39.json",[[23.166,120.39913,"曾文溪水源保護區界 14","other","boundary_stone","other","","other",""],[23.19916,120.40107,"夢之湖","culture","viewpoint","sight","","sight",""]]);

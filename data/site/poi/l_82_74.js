@@ -1,0 +1,1 @@
+window.ECO_JSONP&&window.ECO_JSONP("data/site/poi/l_82_74.js",{"k":"82_74","w":206,"m":3,"g":[["hsinchu_county","尖石鄉","秀巒村",12,"k0a,s6,te,gw,5v,5r,bk,5p,1,1,7,5d,1,4,1,4n,2,bi,v,1,sc,1,5p,1,5o,1,140"],["hsinchu_county","尖石鄉","秀巒村",13,"n11,5w,a1,1e,5r,1,4e"]]});

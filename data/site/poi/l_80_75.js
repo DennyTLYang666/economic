@@ -1,0 +1,1 @@
+window.ECO_JSONP&&window.ECO_JSONP("data/site/poi/l_80_75.js",{"k":"80_75","w":206,"m":3,"g":[["hsinchu_county","五峰鄉","竹林村",1,"9er,5p,9u7,5q,sg,8,5k,4,22a,2,5o,287,1,be,yj,1"],["hsinchu_county","五峰鄉","竹林村",4,"4rp,h5"]]});

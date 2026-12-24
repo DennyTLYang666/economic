@@ -1,0 +1,1 @@
+window.ECO_JSONP&&window.ECO_JSONP("data/site/poi/l_77_75.js",{"k":"77_75","w":206,"m":3,"g":[["hsinchu_county","北埔鄉","外坪村",3,"wod"],["hsinchu_county","北埔鄉","外坪村",6,"t7i,143,1,hd"],["hsinchu_county","北埔鄉","外坪村",7,"hvx"],["hsinchu_county","峨眉鄉","七星村",17,"s4y,2e9"],["hsinchu_county","峨眉鄉","七星村",18,"upg,5n,y4,5n,mu"]]});
