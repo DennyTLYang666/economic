@@ -14,6 +14,10 @@ on:
       - ".github/workflows/update.yml"
       - "wrangler.jsonc"
       - "wrangler.map.jsonc"
+      # 人推的地圖頁與地圖資料也要部署（2026-12-25：只推資料時沒觸發，線上一直是舊的）；Actions 自己推的不會觸發
+      - "map.html"
+      - "index.html"
+      - "data/site/poi/**"
   workflow_dispatch:
     inputs:
       mode:
