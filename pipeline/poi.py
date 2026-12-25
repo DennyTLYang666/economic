@@ -726,6 +726,9 @@ def write_index(d, cfg, tiles, now):
     doc["extra_sources"] = extra_sources(d)   # 補充來源的名稱與更新日（卡片要標來源與日期）
     files, scc = write_names(d, cfg, tiles, now)
     doc["search"] = {"files": files, "n": sum(f["n"] for f in files), "note": "店名搜尋索引（一個區域一份；搜尋時先載查詢點所在的那份）"}
+    lvr = lvr_area(d)
+    if lvr:
+        doc["lvr"] = {k: lvr[k] for k in ("asof", "since", "updated", "n", "on_map", "source", "url", "license", "note", "types", "tiles")}   # tiles：有 d_<ix>_<iy>.js（實價登錄）的格子；各區行情在 d_index.js
     area = map_area(d)
     if area:
         doc["area"] = {"cities": area["cities"], "updated": area["updated"], "lin": sorted(area["tiles"], key=split_key),
@@ -771,6 +774,15 @@ def map_area(d):
     try:
         doc = json.loads((series_dir(Path(d).parent) / "map_area.json").read_text(encoding="utf-8"))
         return doc if isinstance(doc.get("tiles"), dict) and isinstance(doc.get("cities"), dict) else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def lvr_area(d):
+    """pipeline/lvr.py 寫的 data/series/lvr_area.json：實登的資料截至日與有資料的格子；沒有＝None。"""
+    try:
+        doc = json.loads((series_dir(Path(d).parent) / "lvr_area.json").read_text(encoding="utf-8"))
+        return doc if isinstance(doc.get("tiles"), list) and doc.get("asof") else None
     except (OSError, ValueError, AttributeError):
         return None
 

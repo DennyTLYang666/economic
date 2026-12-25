@@ -1,0 +1,47 @@
+name: 更新實價登錄（每 10 天）
+
+# 內政部每月 1、11、21 日發布；隔天抓近 5 年整批重做 data/site/poi/d_*.js，只 commit 資料。
+# 門牌定位用 repo 裡的 data/series/doors/（不下載門牌檔）。抓不到或筆數明顯變少：不更新、沿用上一版，這支會顯示失敗。
+# 存回後呼叫 update.yml（mode=auto）部署。不要在這裡或另外寫部署流程。
+on:
+  schedule:
+    - cron: "40 19 1,11,21 * *"   # 每月 2、12、22 日台灣時間 03:40
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write    # 呼叫 update.yml
+
+concurrency:
+  group: eco-data-update
+  cancel-in-progress: false
+
+jobs:
+  lvr:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 下載並重做
+        run: python -m pipeline.lvr --src "$RUNNER_TEMP/eco-src" --fetch --workers 2
+      - name: 存回 repo
+        run: |
+          git config user.name "eco-bot"
+          git config user.email "eco-bot@users.noreply.github.com"
+          git add -A data/series data/site
+          if git diff --cached --quiet; then echo "沒有變動"; exit 0; fi
+          git commit -m "data: lvr $(TZ=Asia/Taipei date +'%Y-%m-%d')"
+          for i in 1 2 3; do
+            git pull --rebase --autostash origin "${GITHUB_REF_NAME}" && git push origin "HEAD:${GITHUB_REF_NAME}" && exit 0
+            sleep 10
+          done
+          exit 1
+      - name: 部署（呼叫「更新市場資料」）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run update.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f mode=auto

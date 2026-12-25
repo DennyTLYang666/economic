@@ -139,7 +139,7 @@ dl.kv dt{color:var(--sub)}dl.kv dd{margin:0;word-break:break-word}
 .leaflet-popup-content{margin:10px 12px}
 .leaflet-control-attribution{font-size:10.5px;max-width:100vw;white-space:normal}
 /* 單一目的分享（?for=）：只留地圖、清單、卡片 */
-body.focus #modes,body.focus .tabs,body.focus #hereBtn,body.focus #shareBtn,body.focus #legBtn,body.focus #legend,
+body.focus #lvrBtn,body.focus #modes,body.focus .tabs,body.focus #hereBtn,body.focus #shareBtn,body.focus #legBtn,body.focus #legend,
 body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn.here{display:none!important}
 .hrs{border-collapse:collapse;margin-top:6px;font-size:12px}.hrs th,.hrs td{padding:1px 6px;text-align:center;font-weight:400;color:var(--sub)}.hrs td.on{color:#2e7d32}.hrs .td{background:rgba(255,193,7,.22)}
 .schd{border:1px solid rgba(128,128,128,.35);border-radius:10px;padding:8px 10px;margin:8px 0;overflow-wrap:anywhere}
@@ -169,6 +169,21 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
 .fmk .row2 .btn{min-height:44px}
 .fmk .k{font-size:12px;color:var(--sub);margin-top:8px}
 .fsearchpin{font-size:22px;line-height:1;filter:drop-shadow(0 1px 2px rgba(0,0,0,.4))}
+/* 實價登錄 */
+.lvb{border:1px solid #d9cbe6;border-radius:10px;padding:8px 10px;margin:8px 0;overflow-wrap:anywhere}
+.lvb h3{margin:0 0 4px;font-size:15px}
+.lvb .seg{margin:6px 0}.lvb .seg button{font-size:13px}
+.lvt{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:0 10px;align-items:baseline;border-top:1px solid var(--line);padding:6px 0}
+.lvt b{font-size:14px}.lvt .v{font-size:16px;font-weight:700;color:#6a1b9a;text-align:right;white-space:nowrap}.lvt .u{text-align:right;white-space:nowrap;font-size:13px}
+.lvt small{grid-column:1/-1;color:var(--sub);font-size:12px}
+.lvd{border-top:1px solid var(--line);padding:5px 0;font-size:12.5px;line-height:1.45}.lvd b{display:inline;font-size:13.5px}
+.lvd.pre{color:var(--sub)}
+.lvlist{max-height:210px;overflow:auto}
+@media (max-width:899px){.lvlist{max-height:130px}}
+.pcard .t b.lvh{font-size:15px}
+.lvp{box-sizing:border-box;background:#6a1b9a;color:#fff;border:1.5px solid #fff;border-radius:9px;font-size:12px;font-weight:700;line-height:17px;text-align:center;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.4)}
+.lvp.old{background:#fff;color:#6a1b9a;border-color:#6a1b9a}
+.mapbtns .btn[aria-pressed=true]{background:#6a1b9a;border-color:#6a1b9a;color:#fff}
 @media (min-width:900px){
   body{height:100vh;display:flex;flex-direction:column}
   .wrap{flex:1;display:grid;grid-template-columns:1fr 400px;min-height:0}
@@ -201,6 +216,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
       <button class="btn" id="hereBtn" type="button" title="把查詢點固定在畫面中心" aria-label="把查詢點固定在畫面中心">📌</button>
       <button class="btn" id="shareBtn" type="button" title="複製分享連結" aria-label="複製分享連結">🔗</button>
       <button class="btn sm" id="legBtn" type="button" aria-expanded="false" title="顏色、圖示代表什麼">圖例</button>
+      <button class="btn sm" id="lvrBtn" type="button" aria-pressed="false" title="實價登錄：每個門牌的成交、附近行情" hidden>實登</button>
     </div>
     <div id="legend" class="legend" hidden></div>
     <div id="area" class="over" hidden></div>
@@ -223,6 +239,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
       <div id="fhead" class="fhead"></div>
       <div class="seg" id="ffilt" aria-label="篩選"></div>
       <div id="fschd"></div>
+      <div id="flvbox"></div>
       <div id="fstat" class="note"></div>
       <div id="flist"></div>
       <div id="fnote" class="note"></div>
@@ -232,6 +249,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
       <div class="seg" id="radius" aria-label="查詢半徑"></div>
       <div id="catbar" class="catbar"></div>
       <div id="schd"></div>
+      <div id="lvbox"></div>
       <div id="keyd" class="kd"></div>
       <div id="nearhead" class="note"></div>
       <div id="nearlist"></div>
@@ -265,6 +283,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
         <label><input type="text" id="fmkFind" placeholder="找其他分類或情境（例：KTV、羹、補習、找停車位）" aria-label="找其他分類或情境"></label>
         <div class="chips" id="fmkFindRes"></div>
         <div class="note" id="fmkSel"></div>
+        <label id="fmkLvrRow" hidden><input type="checkbox" id="fmkLvr"> 附上附近成交行情（實價登錄；預設不附）</label>
         <div class="k">④ 位置精確度</div>
         <label><input type="radio" name="fmkAcc" value="approx" checked> 約略位置（四捨五入到約 100 m，建議）</label>
         <label><input type="radio" name="fmkAcc" value="exact"> 精確位置（等於公開門牌）</label>
@@ -463,6 +482,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
   const canvas = L.canvas({ padding: 0.3, tolerance: 8 });
   const dotLayer = L.layerGroup().addTo(map);
   const iconLayer = L.layerGroup().addTo(map);
+  const lvrLayer = L.layerGroup().addTo(map);
   const pendLayer = L.layerGroup().addTo(map);
   const qLayer = L.layerGroup().addTo(map);
   const noteLayer = L.layerGroup().addTo(map);
@@ -592,7 +612,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
   function queueDraw() { if (drawQueued) return; drawQueued = true; setTimeout(() => { drawQueued = false; draw(); }, 16); }   // 不用 requestAnimationFrame：背景分頁不會觸發
   function viewKeys(pad) { const b = map.getBounds(); return keysIn(b.getSouth(), b.getWest(), b.getNorth(), b.getEast(), pad); }
   function draw() {
-    dotLayer.clearLayers(); iconLayer.clearLayers(); pendLayer.clearLayers();
+    dotLayer.clearLayers(); iconLayer.clearLayers(); pendLayer.clearLayers(); lvrLayer.clearLayers();
     const cap = $('#cap'); cap.hidden = true;
     if (!S.ix) return;
     const z = map.getZoom(), b = map.getBounds().pad(0.08);
@@ -607,6 +627,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
     }
     const counts = new Map();
     if (z < MINZ) { updateCounts(counts); return; }
+    drawLvr(z, b);
     const rows = [];
     for (const k of viewKeys(0)) {
       const tr = S.tiles.get(k);
@@ -627,7 +648,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
         const m = L.marker([r[0], r[1]], { icon: L.divIcon({ className: 'pm', html: iconEl(r), iconSize: [44, 44], iconAnchor: [22, 22] }), title: nameOf(r) + '（' + clsInfo(r).name + '）', keyboard: false });
         m.on('click', () => openCard(r));
         iconLayer.addLayer(m);
-        if (z >= LABELZ && r[2]) {                 // 名稱：互相擋到的就不畫
+        if (z >= LABELZ && r[2] && !S.lvr) {       // 名稱：互相擋到的就不畫；開實登時讓給價格牌
           const nm = r[2].slice(0, z >= 18 ? 30 : 18), p = map.latLngToContainerPoint([r[0], r[1]]);
           const w = Math.round(Math.min(z >= 18 ? 260 : 200, Array.from(nm).reduce((t, ch) => t + (ch.charCodeAt(0) > 255 ? 13 : 7.5), 12)));
           const box = [p.x - w / 2, p.y + 16, p.x + w / 2, p.y + 36];
@@ -656,6 +677,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
     queueDraw();
     if (z < MINZ - 1) return;
     const now = viewKeys(0), ring = viewKeys(1);   // 先載畫面內，再預抓外圍一圈
+    if (S.lvr && z >= LVRZ) loadLvr(now).then(queueDraw);
     await loadKeys(now);
     queueDraw();
     await loadKeys(ring.filter(k => !now.includes(k)));
@@ -1001,6 +1023,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
       }
       if (none.length) kd.append(E('p', { className: 'note' }, fmtD(W) + ' 內沒有收錄：' + none.join('、')));
     }
+    renderLvr($('#lvbox'), C, false);
     if (wantSchool()) renderSchool($('#schd'), C, false); else { schSeq++; $('#schd').replaceChildren(); }
     const pending = keys.filter(k => { const t = tinfo(k); return (!t || !t.at) && inRegion(k); }).length;
     const outside = keys.every(k => !inRegion(k));
@@ -1105,7 +1128,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
       const err = bad.length || !def ? '不認得的目的「' + cleanName(bad[0] || g('for')) + '」' : !okLL ? '座標不對（lat、lon 要在台灣範圍內）' : '';
       // 約略位置：網址寫明 acc=approx，或座標只到小數 3 位（約 100 m）
       const approx = g('acc') === 'exact' ? false : (g('acc') === 'approx' || Math.max(decimals(g('lat')), decimals(g('lon'))) <= 3);
-      return { def, defs: list, obj: cleanName(g('obj')), lat: okLL ? lat : null, lon: okLL ? lon : null, approx, err };
+      return { def, defs: list, lvr: g('lvr') === '1', obj: cleanName(g('obj')), lat: okLL ? lat : null, lon: okLL ? lon : null, approx, err };
     }
     function make(base, o) {
       const exact = !!o.exact, f = exact ? 5 : 3;
@@ -1116,6 +1139,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
       q.set('lon', Number(o.lon).toFixed(f));
       q.set('for', (o.forIds || [o.forId]).filter(Boolean).slice(0, MAXN).join(','));
       if (exact) q.set('acc', 'exact');
+      if (o.lvr) q.set('lvr', '1');
       return String(base).split(/[?#]/)[0] + '?' + q.toString();
     }
     // 名稱看起來像門牌或電話：提醒（不擋）
@@ -1293,6 +1317,150 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
   // 學區要不要顯示：買房看環境一定顯示；看這一區、保險等用途，只在有固定查詢點時顯示
   const wantSchool = () => !!(S.mode && (S.mode.id === 'home' || (S.mode.id === 'all' && S.point)));
 
+  /* <lvr-core> 實價登錄的純函式（不碰畫面；tests/test_lvr_map.py 用 node 抽出來測） */
+  const LvrCore = (() => {
+    const FEW = 4;   // 少於 4 筆不算中位數
+    const med = a => { const s = a.slice().sort((x, y) => x - y), n = s.length; return n ? (n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2) : null; };
+    const num = v => typeof v === 'number' && isFinite(v) ? v : null;
+    const back = (t, years) => t - years * 100;          // 民國年月往回幾年
+    const ymOf = iso => { const m = /^(\d{4})-(\d{2})/.exec(iso || ''); return m ? (m[1] - 1911) * 100 + +m[2] : 0; };
+    const ymText = t => t ? Math.floor(t / 100) + '/' + String(t % 100).padStart(2, '0') : '';
+    // 檔案 → 門牌：{lat, lon, area, road, no, k 型態, floors, built, near, deals: [{ym, fl, total 萬, ping, unit 萬/坪, room, pre, park, est, land}]}
+    function decode(doc, grid) {
+      const [ix, iy] = String(doc.k).split('_').map(Number), la = grid.origin_lat + iy * grid.tile, lo = grid.origin_lon + ix * grid.tile;
+      return (doc.r || []).map(r => {
+        const rd = (doc.roads || [])[r[2]] || ['', ''];
+        return { lat: la + r[0] / 1e5, lon: lo + r[1] / 1e5, city: String((doc.c || {})[rd[0]] || ''), area: String(rd[0]), road: String(rd[1]), no: String(r[3]), k: r[4], floors: r[5], built: r[6], near: !!r[7],
+          deals: r[8].map(d => ({ ym: d[0], fl: d[1], total: num(d[2]), ping: num(d[3]), unit: num(d[4]), room: d[5], pre: !!(d[6] & 1), park: !!(d[6] & 2), est: !!(d[6] & 4), land: num(d[7]) })) };
+      });
+    }
+    // 成屋行情用的成交：不含預售時買的
+    const ok = (d, since) => !d.pre && d.ym > since && d.total > 0;
+    function summary(doors, since) {   // 依型態：[{k, n, unit, total, land, lo, hi}]，筆數多的先
+      const by = new Map();
+      for (const x of doors) for (const d of x.deals) if (ok(d, since)) { if (!by.has(x.k)) by.set(x.k, []); by.get(x.k).push(d); }
+      return [...by].map(([k, v]) => {
+        const u = v.map(d => d.unit).filter(x => x > 0).sort((a, b) => a - b), few = v.length < FEW, l = v.map(d => d.land).filter(x => x > 0);
+        return { k, n: v.length, unit: few || u.length < FEW ? null : med(u), total: few ? null : med(v.map(d => d.total)), land: few || l.length < FEW ? null : med(l),
+          lo: u.length >= 8 ? u[Math.floor(u.length * .25)] : null, hi: u.length >= 8 ? u[Math.ceil(u.length * .75) - 1] : null };
+      }).sort((a, b) => b.n - a.n);
+    }
+    function pick(x, since) {   // 一個門牌在圖上標什麼：期間內最近一筆成屋；沒有就最近一筆（標淡）
+      const d = x.deals.find(y => ok(y, since));
+      return d ? { d, old: false } : x.deals.length && x.deals[0].ym > since ? { d: x.deals[0], old: true } : null;
+    }
+    const label = (k, d) => k === 3 || !(d.unit > 0) ? Math.round(d.total) + '萬' : d.unit.toFixed(1);
+    const floorText = f => f === 0 ? '整棟' : f == null ? '樓層未載明' : f < 0 ? '地下' + -f + '樓' : f + ' 樓';
+    return { FEW, med, back, ymOf, ymText, decode, summary, pick, label, floorText, ok };
+  })();
+  /* </lvr-core> */
+
+  // ---------- 實價登錄（內政部；d_<ix>_<iy>.js、d_index.js；開了才載） ----------
+  const LVRZ = 15, LVRTXT = 17, LVR_MAX = 6000, LVR_YEARS = [1, 3, 5];
+  const hasLvr = () => !!(S.ix && S.ix.lvr && Array.isArray(S.ix.lvr.tiles) && S.ix.lvr.asof);
+  const lvrTiles = new Map(), lvrP = new Map(), lvrIdxP = new Map();
+  let lvrSet = null, lvrY = LVR_YEARS.includes(saved.lvrY) ? saved.lvrY : 3, lvrK = -1, lvrSeq = 0;   // lvrK：-1＝全部型態
+  const lvrSince = () => LvrCore.back(LvrCore.ymOf(S.ix.lvr.asof), lvrY);
+  const wan = v => Math.round(v).toLocaleString('en-US') + ' 萬';
+  const typeName = k => (S.ix.lvr.types || [])[k] || '其他';
+  async function loadLvr(keys) {   // 回傳讀不到的格數
+    if (!hasLvr()) return 0;
+    lvrSet = lvrSet || new Set(S.ix.lvr.tiles);
+    let bad = 0;
+    await Promise.all(keys.filter(k => lvrSet.has(k) && !lvrTiles.has(k)).map(async k => {
+      busy(1);
+      try { lvrTiles.set(k, LvrCore.decode(await memoLoad(lvrP, k, 'd_' + k + '.js', S.ix.lvr.updated), S.grid)); } catch (e) { bad++; } finally { lvrP.delete(k); busy(-1); }
+    }));
+    if (lvrTiles.size > 30) { const keep = new Set(keys.concat(viewKeys(0))); for (const k of lvrTiles.keys()) { if (lvrTiles.size <= 30) break; if (!keep.has(k)) lvrTiles.delete(k); } }
+    return bad;
+  }
+  function drawLvr(z, b) {
+    if (!S.lvr) return;
+    const cap = $('#cap');
+    if (z < LVRZ) { cap.textContent = '再放大一點才會畫出實登成交點'; cap.hidden = false; return; }
+    const since = lvrSince(), list = [];
+    for (const k of viewKeys(0)) for (const x of lvrTiles.get(k) || []) {
+      if ((lvrK >= 0 && x.k !== lvrK) || !b.contains([x.lat, x.lon])) continue;
+      const p = LvrCore.pick(x, since);
+      if (p) list.push([x, p]);
+    }
+    const c = map.getCenter(), ctr = [c.lat, c.lng];
+    if (z >= LVRTXT || list.length > LVR_MAX) list.sort((p, q) => dist(ctr, [p[0].lat, p[0].lon]) - dist(ctr, [q[0].lat, q[0].lon]));
+    const taken = [];
+    list.slice(0, LVR_MAX).forEach(([x, p]) => {
+      const ll = [x.lat, x.lon], tx = LvrCore.label(x.k, p.d), w = Math.round(tx.length * 7.5 + (/萬/.test(tx) ? 14 : 10)), pt = z >= LVRTXT && map.latLngToContainerPoint(ll);
+      const box = pt && [pt.x - w / 2 - 2, pt.y - 12, pt.x + w / 2 + 2, pt.y + 12];
+      let m;
+      if (box && taken.length < 400 && !taken.some(o => box[0] < o[2] && box[2] > o[0] && box[1] < o[3] && box[3] > o[1])) {   // 價格牌：互相擋到的改畫小點
+        taken.push(box);
+        m = L.marker(ll, { icon: L.divIcon({ className: '', html: E('div', { className: 'lvp' + (p.old ? ' old' : '') }, tx), iconSize: [w, 20], iconAnchor: [w / 2, 10] }), title: x.road + x.no + '號 ' + typeName(x.k), keyboard: false, zIndexOffset: 500 });
+      } else m = L.circleMarker(ll, { renderer: canvas, radius: z >= LVRTXT ? 6 : 4, color: p.old ? '#6a1b9a' : '#fff', weight: 1, fillColor: p.old ? '#fff' : '#6a1b9a', fillOpacity: 0.9 });
+      m.on('click', () => openLvr(ll));
+      lvrLayer.addLayer(m);
+    });
+    if (list.length > LVR_MAX) { cap.textContent = '實登只畫離中心最近的 ' + LVR_MAX + ' 個門牌'; cap.hidden = false; }
+  }
+  const doorsAt = ll => [...lvrTiles.values()].flat().filter(x => Math.abs(x.lat - ll[0]) < 1e-6 && Math.abs(x.lon - ll[1]) < 1e-6);
+  function dealRow(d) {
+    return E('div', { className: 'lvd' + (d.pre ? ' pre' : '') }, E('b', null, LvrCore.ymText(d.ym) + '　' + wan(d.total)), d.pre ? E('span', { className: 'tag g' }, '預售時買的') : null,
+      E('div', null, [LvrCore.floorText(d.fl), d.ping + ' 坪', d.land ? '土地 ' + d.land + ' 坪' : '', d.room ? d.room + ' 房' : '', d.unit ? d.unit + ' 萬/坪' + (d.est ? '（車位價推估）' : '') : '', d.park ? '含車位' : ''].filter(Boolean).join('・')));
+  }
+  function openLvr(ll) {
+    const xs = doorsAt(ll);
+    if (!xs.length) return;
+    const kids = xs.map(x => E('div', null, E('div', { className: 't' }, E('div', null, E('b', { className: 'lvh' }, x.road + x.no + '號'),
+      E('div', { className: 'm' }, [x.area, typeName(x.k), x.floors ? '共 ' + x.floors + ' 層' : '', x.built ? '民國 ' + Math.floor(x.built / 100) + ' 年完工' : ''].filter(Boolean).join('・')),
+      x.near ? E('div', { className: 'm' }, '位置：門牌對不到，用同一側相近門牌的位置') : null)),
+      E('div', { className: 'm', style: 'margin-top:4px' }, '近 5 年成交 ' + x.deals.length + ' 筆' + (x.deals.length > 12 ? '（列最近 12 筆）' : '')),
+      E('div', { className: 'lvlist' }, x.deals.slice(0, 12).map(dealRow))));
+    L.popup({ maxWidth: 280, autoPanPadding: [20, 20] }).setLatLng(ll).setContent(E('div', { className: 'pcard' }, kids,
+      E('div', { className: 's' }, '單價已扣車位。成交行情參考，不是估價。', E('div', null, S.ix.lvr.source + '，登記到 ' + S.ix.lvr.asof)))).openOn(map);
+  }
+  function paintLvrBtn() { $('#lvrBtn').setAttribute('aria-pressed', String(!!S.lvr)); }
+  function setLvr(on) { S.lvr = on && hasLvr(); saved.lvr = S.lvr; save(STORE, saved); paintLvrBtn(); if (!S.lvr) map.closePopup(); renderLvr($('#lvbox'), qc(), false); if (S.lvr) loadLvr(map.getZoom() >= LVRZ ? viewKeys(0) : []).then(queueDraw); queueDraw(); }
+  $('#lvrBtn').addEventListener('click', () => setLvr(!S.lvr));
+  async function renderLvr(box, ll, approx) {   // 附近成交行情
+    const seq = ++lvrSeq;
+    if (!hasLvr()) { box.replaceChildren(); return; }
+    if (!S.lvr) {
+      box.replaceChildren(...(S.mode && (S.mode.id === 'home' || S.mode.id === 'all') ? [E('button', { className: 'btn', type: 'button', style: 'width:100%;margin:6px 0;white-space:normal', onclick: () => setLvr(true) }, '💰 看附近成交行情（實價登錄）')] : []));
+      return;
+    }
+    const R = S.r && S.r <= 1000 && !FOCUS ? S.r : 500, keys = keysAround(ll, R);
+    if (!box.firstChild) box.append(E('div', { className: 'lvb' }, E('h3', null, '💰 附近成交行情'), E('div', { className: 'note' }, '整理中…')));
+    let idx = null, bad = 0;
+    try { [bad, idx] = await Promise.all([loadLvr(keys), memoLoad(lvrIdxP, 'i', 'd_index.js', S.ix.lvr.updated)]); } catch (e) { idx = null; }
+    if (seq !== lvrSeq) return;
+    if (FOCUS) queueDraw();
+    const redo = () => { renderLvr(box, ll, approx); queueDraw(); };
+    const since = lvrSince(), doors = [], inTile = keys.some(k => lvrSet && lvrSet.has(k));
+    for (const k of keys) for (const x of lvrTiles.get(k) || []) { const d = dist(ll, [x.lat, x.lon]); if (d <= R) doors.push(Object.assign({ d }, x)); }
+    const kids = [E('h3', null, '💰 附近成交行情'), E('div', { className: 'note' }, fmtD(R) + ' 內・近 ' + lvrY + ' 年（登記到 ' + S.ix.lvr.asof + '）' + (approx ? '；物件是約略位置' : '')),
+      E('div', { className: 'seg' }, LVR_YEARS.map(y => E('button', { type: 'button', 'aria-pressed': String(y === lvrY), onclick: () => { lvrY = y; if (!FOCUS) { saved.lvrY = y; save(STORE, saved); } redo(); } }, '近 ' + y + ' 年')))];
+    if (bad) kids.push(E('div', { className: 'warn' }, '有 ' + bad + ' 格實登資料讀不到，下面的數字不完整，請重新整理。'));
+    const sum = LvrCore.summary(doors, since);
+    if (!sum.length) kids.push(E('p', { className: 'note' }, inTile ? '這個範圍、這段期間沒有成屋成交。' : '這裡沒有收錄實登（只收臺北、新北、桃園、新竹、臺南）。'));
+    // 同區行情（只有近 1、3 年）：用最近的門牌所在的區
+    const near = doors.reduce((a, x) => !a || x.d < a.d ? x : a, null);
+    const med = (near && idx && idx.cities && (idx.cities[near.city] || {}).med || {})[near && near.area] || {};
+    for (const t of sum.slice(0, 6)) {
+      const a = med[t.k] && med[t.k][lvrY], th = t.k === 3;
+      const cmp = a && t.unit && !th ? '　' + near.area + '全區 ' + a[1].toFixed(1) + '（' + a[0] + ' 筆）' : a && t.total && th ? '　' + near.area + '全區總價 ' + wan(a[2]) + '（' + a[0] + ' 筆）' : '';
+      kids.push(E('div', { className: 'lvt' }, E('b', null, typeName(t.k)), E('span', { className: 'v' }, th ? (t.total ? wan(t.total) : '－') : t.unit ? t.unit.toFixed(1) + ' 萬/坪' : '－'), E('span', { className: 'u' }, th ? (t.land ? '土地 ' + t.land.toFixed(0) + ' 坪' : '') : t.total ? wan(t.total) : ''),
+        E('small', null, t.n + ' 筆' + (t.n < LvrCore.FEW ? '，太少不算中位數' : '，中位數' + (t.lo && !th ? '；中間一半落在 ' + t.lo.toFixed(1) + '～' + t.hi.toFixed(1) : '')) + cmp)));
+    }
+    if (sum.length > 1 || lvrK >= 0) kids.push(E('div', { className: 'k note' }, '地圖上只看：'), E('div', { className: 'seg' }, [-1, ...new Set(sum.map(t => t.k).concat(lvrK >= 0 ? [lvrK] : []))].map(k => E('button', { type: 'button', 'aria-pressed': String(k === lvrK), onclick: () => { lvrK = k; redo(); } }, k < 0 ? '全部' : typeName(k)))));
+    const last = [];
+    for (const x of doors) if (lvrK < 0 || x.k === lvrK) for (const d of x.deals) if (LvrCore.ok(d, since)) last.push([x, d]);
+    last.sort((p, q) => q[1].ym - p[1].ym || p[0].d - q[0].d);
+    if (last.length) kids.push(E('div', { className: 'k note' }, '最近成交（點一下看那個門牌）'), ...last.slice(0, 5).map(([x, d]) => E('button', { type: 'button', className: 'item', onclick: () => {
+      skipFollow = true; map.setView([x.lat, x.lon], Math.max(map.getZoom(), LVRTXT)); setTimeout(() => openLvr([x.lat, x.lon]), 300);
+      if (window.matchMedia('(max-width:899px)').matches) $('.mapbox').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } }, E('span', { className: 'nm' }, x.road + x.no + '號 ' + LvrCore.floorText(d.fl), E('div', { className: 'note' }, LvrCore.ymText(d.ym) + '・' + typeName(x.k) + '・' + d.ping + ' 坪' + (d.unit ? '・' + d.unit + ' 萬/坪' : ''))), E('span', { className: 'k' }, wan(d.total)), E('span', { className: 'd' }, fmtD(x.d)))));
+    kids.push(E('p', { className: 'note', style: 'margin:8px 0 0' }, '圖上紫色＝最近一筆的單價（萬/坪，已扣車位；透天標總價），白底＝預售時買的，不算進行情。不含土地、預售屋買賣、親友等特殊交易。成交行情參考，不是估價。來源：' + S.ix.lvr.source + '。'));
+    box.replaceChildren(E('div', { className: 'lvb' }, kids));
+  }
+
   // 店名索引（一個區域一份；搜尋時才載入）
   const NAMES = new Map(), namesP = new Map();   // 區域 id → 索引／載入中
   let DISTRICTS = [];
@@ -1440,7 +1608,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
     saved.point = S.point && !S.pointGeo ? S.point : null;   // 定位得到的位置不記
     save(STORE, saved);
   }
-  function shareUrl() {
+  function shareUrl(withLvr) {
     const c = map.getCenter(), h = new URLSearchParams();
     h.set('c', c.lat.toFixed(5) + ',' + c.lng.toFixed(5));
     h.set('z', String(map.getZoom()));
@@ -1451,15 +1619,18 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
     h.set('off', off.join(',') || '-');
     if (S.scen) h.set('s', S.scen.id);
     if (S.mode) h.set('m', S.mode.id);
+    if (withLvr) h.set('d', '1');
     return location.href.split('#')[0] + '#' + h.toString().replace(/%2C/g, ',');
   }
-  $('#shareBtn').addEventListener('click', async () => {
-    const u = shareUrl();
+  $('#shareBtn').addEventListener('click', () => copyShare(false));
+  async function copyShare(withLvr) {
+    const u = shareUrl(withLvr);
     history.replaceState(null, '', u);
     let ok = false;
     try { await navigator.clipboard.writeText(u); ok = true; } catch (e) { /* file:// 或沒有權限 */ }
     msg((ok ? '已複製分享連結' : '分享連結已放在網址列，請自行複製') + '：只含地圖中心、縮放、半徑、查詢點座標與分類開關，不含筆記與定位。' + (location.protocol === 'file:' ? '（現在是本機檔案，連結只有這台電腦能開；從 GitHub Pages 開才能分享給別人。）' : ''), 'note');
-  });
+    if (S.lvr && !withLvr) $('#msg').firstChild.append(E('div', null, '實價登錄沒有放進連結。', E('button', { className: 'btn sm', type: 'button', onclick: () => copyShare(true) }, '改成含實登的連結')));
+  }
   function readHash() {
     const h = new URLSearchParams(location.hash.slice(1)), o = {};
     const ll = s => { const a = String(s || '').split(',').map(Number); return a.length === 2 && a.every(isFinite) && Math.abs(a[0]) <= 90 && Math.abs(a[1]) <= 180 ? a : null; };
@@ -1470,6 +1641,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
     if (h.has('off')) o.off = h.get('off') === '-' ? [] : h.get('off').split(',').filter(x => /^@?[a-z0-9_]{1,24}$/.test(x));
     if (/^[a-z0-9_]{1,24}$/.test(h.get('s') || '')) o.s = h.get('s');
     if (/^[a-z0-9_]{1,24}$/.test(h.get('m') || '')) o.m = h.get('m');
+    o.d = h.get('d') === '1';
     return o;
   }
 
@@ -1519,7 +1691,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
   function renderAbout() {   // 說明（頁尾、預設收起）：只留一行資料日期
     const ix = S.ix, sm = ix.summary || {};
     const old = sm.oldest && (Date.now() - new Date(sm.oldest).getTime()) / 86400000 > (ix.max_age_days || 30) + 7;
-    $('#helpData').textContent = '資料 ' + day(ix.updated) + ' 整理' + (sm.pending ? '，還有 ' + sm.pending + ' 格沒抓' : '') + (old ? '；部分區域超過 ' + ((ix.max_age_days || 30) + 7) + ' 天沒更新' : '') + '。';
+    $('#helpData').textContent = '資料 ' + day(ix.updated) + ' 整理' + (sm.pending ? '，還有 ' + sm.pending + ' 格沒抓' : '') + (old ? '；部分區域超過 ' + ((ix.max_age_days || 30) + 7) + ' 天沒更新' : '') + '。' + (hasLvr() ? '實價登錄：' + ix.lvr.source + '，登記到 ' + ix.lvr.asof + '。' : '');
   }
 
   // ---------- 開始 ----------
@@ -1540,6 +1712,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
     const title = (F.obj || '物件') + ' 附近的' + what;
     document.title = title + '｜小楊機能地圖';
     S.scen = null; S.mode = null; S.point = ll; S.pointGeo = false;
+    S.lvr = !!(F.lvr && hasLvr());
     fGroups = defs.map(d => ({ label: d.name, icon: d.icon, set: new Set(d.cls), any: d.any || [], none: d.none || [] }));
     fActive = fGroups;
     const union = new Set(fGroups.flatMap(g => [...g.set]));
@@ -1577,6 +1750,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
       await scanRows(keys, ll, R, (d, r) => { if (focusOk(r)) hits.push([d, r]); });
       if (hits.length >= 8) break;
     }
+    if (F.lvr) renderLvr($('#flvbox'), ll, F.approx);
     if (fGroups.some(g => g.set.has('primary') || g.set.has('junior'))) renderSchool($('#fschd'), ll, F.approx); else $('#fschd').replaceChildren();
     hits.sort((a, b) => a[0] - b[0]);
     $('#fstat').textContent = hits.length ? fmtD(R) + ' 內 ' + hits.length + ' 個，近的先列' + (hits.length > 30 ? '（列最近 30 個）' : '') : fmtD(R) + ' 內沒有收錄（未收錄≠沒有）';
@@ -1639,7 +1813,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
       if (!fmkSel.size) { msg('先選要分享的內容（至少一項）', 'err'); return; }
       const c = qc(), exact = (document.querySelector('input[name=fmkAcc]:checked') || {}).value === 'exact';
       const base = location.protocol === 'file:' ? 'https://dennytlyang666.github.io/economic/map.html' : location.href;
-      const u = FocusCore.make(base, { obj: $('#fmkName').value, lat: c[0], lon: c[1], forIds: [...fmkSel], exact });
+      const u = FocusCore.make(base, { obj: $('#fmkName').value, lat: c[0], lon: c[1], forIds: [...fmkSel], exact, lvr: $('#fmkLvr').checked });
       const out = $('#fmkOut'); out.hidden = false; out.value = u; out.select();
       const op = $('#fmkOpen'); op.hidden = false; op.href = u;
       const done = ok => msg(ok ? '已複製分享連結（' + (exact ? '精確位置' : '約略位置') + '）' : '沒辦法自動複製：連結已選取，請自己複製（手機長按）', ok ? 'note' : 'err');
@@ -1717,6 +1891,9 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
       msg('分享連結有問題：' + (F ? F.err : '') + (S.focus.length ? '' : '（資料版本太舊，還沒有分享用的目的定義）') + '。下面是完整地圖。', 'err');
     }
     S.off = new Set(hash.off ? expand(hash.off) : Array.isArray(saved.offc) ? expand(saved.offc) : Array.isArray(saved.off) ? expand(saved.off) : expand(DEF_OFF.map(x => '@' + x)));
+    S.lvr = hasLvr() && (hash.c ? !!hash.d : saved.lvr === true);   // 別人分享的連結：有寫才開
+    $('#lvrBtn').hidden = $('#fmkLvrRow').hidden = !hasLvr();
+    paintLvrBtn();
     buildCats();
     buildScens();
     buildModes();

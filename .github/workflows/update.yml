@@ -38,7 +38,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 25  # 日更另補地圖機能（每次最多 20 格、約 7 分鐘上限，見 config/poi.json）
+    timeout-minutes: 30  # 基金歷史淨值每家每次最多補 400 檔（約 3 分鐘）；日更另補地圖機能（每次最多 20 格、約 7 分鐘上限，見 config/poi.json）
     steps:
       - uses: actions/checkout@v4
         with:

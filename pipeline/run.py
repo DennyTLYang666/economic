@@ -16,7 +16,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import bankfx, brokers, build, chips, events, fetch, fnp, food, funds, navhist, news, newsfeed, outlook, parking, poi, ratesprob, weather
+from . import bankfx, brokers, build, chips, events, fetch, fnp, food, funds, navhist, news, newsfeed, outlook, parking, poi, ratesprob, stockta, weather
 from .common import ROOT, TZ, SourceError, atomic_write, load_series, merge_bars, save_series, write_pair
 
 MIN_OK_RATIO = 0.5  # 報價成功的標的低於這個比例，視為整體失敗，不更新網站
@@ -107,7 +107,8 @@ def main(argv=None):
     navs = load_series(sdir / "fund_nav.csv", "nav")
     ocfg = read_json(root / "config" / "outlook.json") or {}
     track = set(ocfg.get("track") or [])  # 要累積盤中最高／最低價的標的（預估成績單用）
-    hl = outlook.load_hl(sdir / "hl.csv") if track else {}
+    ta_ids = set(stockta.ids(cfg))  # 股市技術指標也要最高／最低價
+    hl = outlook.load_hl(sdir / "hl.csv")
     inst = chips.load_inst(sdir / "inst.csv")
     night = read_json(sdir / "night_cache.json")
     bcfg = read_json(root / "config" / "bankfx.json") or bankfx.DEFAULT
@@ -141,7 +142,7 @@ def main(argv=None):
     kcfg = parking.load_cfg(read_json(root / "config" / "parking.json"))
     plan_park = (not args.offline and args.food != "no" and kcfg["enabled"] is not False and bool(pcfg["regions"])
                  and (args.food == "yes" or (args.mode == "daily" and parking.due(kcfg, root, now))))
-    prog = Progress(2 + (0 if args.offline else 6) + (1 if full else 0) + 2 * int(plan_funds) + 2 * int(plan_news) + int(plan_brokers) + int(plan_weather) + int(plan_fnp)
+    prog = Progress(2 + (0 if args.offline else 6) + (1 if full else 0) + 3 * int(plan_funds) + 2 * int(plan_news) + int(plan_brokers) + int(plan_weather) + int(plan_fnp)
                     + int(plan_poi) + int(plan_food) + int(plan_park))
     status, problems = {}, []
     src = {"yahoo": {"ok": 0, "fail": 0, "errors": []}, "fred": {"ok": 0, "fail": 0, "errors": []},
@@ -166,9 +167,10 @@ def main(argv=None):
         for k, s in enumerate(quotes, 1):
             prog.tick(k, s["id"])
             try:
-                bars, info, used = fetch.fetch_symbol(s, daily.get(s["id"], []), today)
+                bars, info, used = fetch.fetch_symbol(s, daily.get(s["id"], []), today,
+                                                      full=s["id"] in ta_ids and len(hl.get(s["id"], {})) < stockta.HL_MIN)
                 hlmap = info.pop("hl", None)
-                if hlmap and s["id"] in track:
+                if hlmap and s["id"] in track | ta_ids:
                     hl.setdefault(s["id"], {}).update(hlmap)
                 daily[s["id"]] = merge_bars(daily.get(s["id"]), bars)
                 status[s["id"]] = dict(info, ok=True, symbol=used)
@@ -281,6 +283,9 @@ def main(argv=None):
         docs["chips"] = chips_doc
     if bank_doc:
         docs["bankfx"] = bank_doc
+    ta_doc = stockta.build(cfg, daily, hl, now, status)
+    if ta_doc:
+        docs["stocks_ta"] = ta_doc
     outlook_doc = outlook.build_outlook(ocfg, hl, today)
     if outlook_doc:
         docs["outlook"] = outlook_doc
@@ -316,17 +321,20 @@ def main(argv=None):
                 src["funds"]["ok"] = False
                 src["funds"]["errors"].append("基金整理失敗：%s" % str(e)[:160])
         problems += src["funds"]["errors"]
-        prog.stage("南山基金歷史淨值")
-        if raw.get("nanshan"):
-            try:  # 加值資料（技術指標用）：失敗就沿用上一版
-                nav_doc, nav_note, nav_warn = navhist.update(read_json(out / "funds_nanshan_nav.json"), raw["nanshan"], today, now, pause=args.pause, on_item=prog.tick)
-                docs["funds_nanshan_nav"] = nav_doc
-                src["navhist"] = {"ok": not nav_warn, "error": nav_warn[0] if nav_warn else None}
-                problems += nav_warn
+        nav_errs = []
+        for co, (_, co_name, *_) in navhist.SRC.items():  # 加值資料（技術指標用）：失敗就沿用上一版
+            prog.stage("%s基金歷史淨值" % co_name)
+            if not raw.get(co):
+                continue
+            name = "funds_%s_nav" % co
+            try:
+                docs[name], nav_note, nav_warn = navhist.update(read_json(out / (name + ".json")), raw[co], today, now, pause=args.pause, on_item=prog.tick, co=co)
+                nav_errs += nav_warn
                 prog.note(nav_note)
             except (SourceError, ValueError, KeyError, TypeError) as e:
-                src["navhist"] = {"ok": False, "error": str(e)[:160]}
-                problems.append("南山歷史淨值失敗，沿用上一版：%s" % str(e)[:140])
+                nav_errs.append("%s歷史淨值失敗，沿用上一版：%s" % (co_name, str(e)[:140]))
+        src["navhist"] = {"ok": not nav_errs, "error": "；".join(nav_errs) or None}
+        problems += nav_errs
     elif old_funds:  # 這次不更新基金，但代理指數走勢要跟著報價更新太貴；沿用上一版即可
         src["funds"]["ok"] = None
 
@@ -471,7 +479,7 @@ def main(argv=None):
     save_series(sdir / "fund_nav.csv", navs, "nav")
     if inst:
         chips.save_inst(sdir / "inst.csv", inst)
-    if track:
+    if hl:
         outlook.save_hl(sdir / "hl.csv", hl)
 
     n_t = sum(len(g["tiles"]) for g in docs["overview"]["groups"])

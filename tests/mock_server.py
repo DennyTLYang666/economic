@@ -495,7 +495,7 @@ def env_for(srv):
     base = "http://127.0.0.1:%d" % srv.server_address[1]
     return {"ECO_URL_YAHOO": base + "/yahoo", "ECO_URL_FRED": base + "/fred", "ECO_URL_CALENDAR": base + "/cal/this",
             "ECO_URL_CALENDAR_NEXT": base + "/cal/next", "ECO_URL_NDC_META": base + "/ndc/meta", "ECO_URL_NEWS": base + "/news", "ECO_URL_POLYMARKET": base + "/poly", "ECO_URL_AI": base + "/ai",
-            "ECO_URL_FUND_TLIFE": base + "/fund/tlife", "ECO_URL_TWSE_INST": base + "/twse", "ECO_URL_ESUN_FX": base + "/esun", "ECO_URL_TAIFEX_FUT": base + "/taifex", "ECO_URL_FUND_NANSHAN": base + "/fund/nanshan", "ECO_URL_NAV_NANSHAN": base + "/nav/",
+            "ECO_URL_FUND_TLIFE": base + "/fund/tlife", "ECO_URL_TWSE_INST": base + "/twse", "ECO_URL_ESUN_FX": base + "/esun", "ECO_URL_TAIFEX_FUT": base + "/taifex", "ECO_URL_FUND_NANSHAN": base + "/fund/nanshan", "ECO_URL_NAV_NANSHAN": base + "/nav/", "ECO_URL_NAV_TLIFE": base + "/nav/",
             "ECO_URL_ADDR_META": base + "/addr/meta",
             "ECO_URL_BROKER_TY": base + "/broker/ty", "ECO_URL_BROKER_MOI": base + "/broker/moi", "ECO_URL_BROKER_BRANCH": base + "/broker/branch",
             "ECO_URL_WEATHER": base + "/weather", "ECO_URL_FNP_SALE": base + "/fnp/FNP_SALE", "ECO_URL_FNP_PLAN": base + "/fnp/FNP_PLAN",

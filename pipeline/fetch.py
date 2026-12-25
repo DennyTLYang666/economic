@@ -68,10 +68,10 @@ def yahoo_bars(sym, rng):
     return bars, info
 
 
-def fetch_symbol(cfg, rows, today):
-    """抓一個標的；依序嘗試候選代號。回傳 (新 bars, info, 使用的代號)。"""
+def fetch_symbol(cfg, rows, today, full=False):
+    """抓一個標的；依序嘗試候選代號。full＝直接補抓 2 年（要補最高／最低價時）。回傳 (新 bars, info, 使用的代號)。"""
     rng = pick_range(rows[-1][0] if rows else None, today)
-    if rows and len(rows) < 200:
+    if full or (rows and len(rows) < 200):
         rng = "2y"  # 歷史不足（例如新加入的標的）→ 補抓
     errs = []
     for sym in cfg["yahoo"]:

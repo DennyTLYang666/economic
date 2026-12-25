@@ -19,7 +19,7 @@ from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
-from . import addrgeo, doors, gov_poi, lin, poi, school
+from . import addrgeo, doors, gov_poi, lin, lvr, poi, school
 from .common import ROOT, TZ, SourceError, atomic_write
 
 REGION = {"taoyuan": "taoyuan", "taipei": "taipei", "newtaipei": "newtaipei", "hsinchu_city": "hsinchu", "hsinchu_county": "hsinchu", "tainan": "tainan"}
@@ -60,6 +60,15 @@ def city_job(args):
     p.mkdir(exist_ok=True)
     (p / (cid + ".json")).write_text(_dump(out), encoding="utf-8")
     return cid, round(time.time() - t0), sum(sum(v.values()) for v in vil.values())
+
+
+def door_job(args):
+    """（子行程）實登定位用的門牌索引 data/series/doors/<縣市>.txt；做不成就沿用上一版"""
+    root, src, cid = args
+    try:
+        return cid, lvr.build_doors(root, src, cid), ""
+    except (SourceError, OSError) as e:
+        return cid, 0, str(e)
 
 
 def write_js(path, obj, key):
@@ -226,6 +235,9 @@ def do_cities(root, src, cfg, now, workers):
         with ProcessPoolExecutor(max(1, workers)) as ex:
             for cid, sec, n in ex.map(city_job, [(c, str(src), cfg["grid"], by[c]) for c in have]):
                 log("%s：門牌 %d 筆，%d 秒" % (doors.CITIES[cid]["name"], n, sec))
+            for cid, n, err in ex.map(door_job, [(str(root), str(src), c) for c in have]):
+                if err:
+                    kept.append("實登用的門牌索引沿用上一版：" + err)
     works = [json.loads((src / "work" / (c + ".json")).read_text(encoding="utf-8")) for c in doors.CITIES if c in have]
     if roster:
         geo = {a: g for a, g in load_geo(root).items() if (doors.parse(a) or ("",))[0] not in have}   # 沒門牌檔的縣市用上次轉好的座標
