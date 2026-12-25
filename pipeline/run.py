@@ -259,7 +259,7 @@ def main(argv=None):
         feed_events = read_json(feed_cache) or []
     rates_doc = None
     if not args.offline:
-        prog.stage("利率預期（Polymarket、聯邦基金期貨）")
+        prog.stage("利率預期（Kalshi、聯邦基金期貨）")
         try:  # 加值資料：失敗就沿用上一版，不影響其他資料
             rates_doc, rwarn = ratesprob.build(rcfg, fred.get("DFEDTARU"), today, now)
             src["rates"] = {"ok": True, "poly": rates_doc["poly"]["ok"], "futures": rates_doc["futures"]["ok"]}

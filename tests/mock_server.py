@@ -197,6 +197,16 @@ def poly_events():
     return [other, count, dec, jan]
 
 
+def kalshi_markets():
+    """模擬 Kalshi /markets：12 月會議 5 個選項（降 43、不動 55、升 2）＋1 月（合計 90%）＋不在 FOMC 清單的月份。"""
+    def mk(t, bid, ask, last):
+        return {"ticker": "KXFEDDECISION-" + t, "yes_bid_dollars": "%.4f" % bid, "yes_ask_dollars": "%.4f" % ask, "last_price_dollars": "%.4f" % last, "volume_fp": "1000.50"}
+    return {"cursor": "", "markets": [
+        mk("26DEC-C25", 0.39, 0.41, 0.30), mk("26DEC-C26", 0.02, 0.04, 0.03), mk("26DEC-H0", 0.10, 0.95, 0.55),  # H0 價差太大：用成交價
+        mk("26DEC-H25", 0.01, 0.01, 0.01), mk("26DEC-H26", 0.01, 0.01, 0.01),
+        mk("27JAN-C25", 0.30, 0.30, 0.30), mk("27JAN-H0", 0.60, 0.60, 0.60), mk("29MAY-H0", 0.9, 0.9, 0.9)]}
+
+
 def calendar_json():
     base = mock_last_date() + timedelta(days=1)
     ev = [("Non-Farm Employment Change", "USD", "High", 0, "13:30", "65K", "29K"),
@@ -390,6 +400,10 @@ class H(BaseHTTPRequestHandler):
                           "<item><title>美股收盤 道瓊大跌 費半崩 - 自由時報</title><link>https://ltn.example/1</link><pubDate>%s</pubDate><source url=\"https://l\">自由時報</source></item>" % when(4) +
                           "<item><title>新台幣貶值 美元匯率升破32 - 鉅亨網</title><link>https://cnyes.example/1</link><pubDate>%s</pubDate><source url=\"https://n\">鉅亨網</source></item>" % when(5))
             return self._send(200, '<?xml version="1.0" encoding="UTF-8"?><rss><channel>%s</channel></rss>' % items, "application/rss+xml")
+        if u.path == "/kalshi":
+            if "1" in (os.environ.get("MOCK_KALSHI_FAIL"), os.environ.get("MOCK_POLY_FAIL")):  # MOCK_POLY_FAIL＝兩個預測市場都壞
+                return self._send(503, "down")
+            return self._send(200, json.dumps(kalshi_markets()))
         if u.path == "/poly":
             if os.environ.get("MOCK_POLY_FAIL") == "1":
                 return self._send(503, "down")
@@ -506,7 +520,7 @@ def food_fda_zip():
 def env_for(srv):
     base = "http://127.0.0.1:%d" % srv.server_address[1]
     return {"ECO_URL_SPOT_GOLDAPI": base + "/spot1", "ECO_URL_SPOT_SWISSQUOTE": base + "/spot2", "ECO_URL_YAHOO": base + "/yahoo", "ECO_URL_FRED": base + "/fred", "ECO_URL_CALENDAR": base + "/cal/this",
-            "ECO_URL_CALENDAR_NEXT": base + "/cal/next", "ECO_URL_NDC_META": base + "/ndc/meta", "ECO_URL_NEWS": base + "/news", "ECO_URL_POLYMARKET": base + "/poly", "ECO_URL_AI": base + "/ai",
+            "ECO_URL_CALENDAR_NEXT": base + "/cal/next", "ECO_URL_NDC_META": base + "/ndc/meta", "ECO_URL_NEWS": base + "/news", "ECO_URL_KALSHI": base + "/kalshi", "ECO_URL_POLYMARKET": base + "/poly", "ECO_URL_AI": base + "/ai",
             "ECO_URL_FUND_TLIFE": base + "/fund/tlife", "ECO_URL_TWSE_INST": base + "/twse", "ECO_URL_ESUN_FX": base + "/esun", "ECO_URL_TAIFEX_FUT": base + "/taifex", "ECO_URL_FUND_NANSHAN": base + "/fund/nanshan", "ECO_URL_NAV_NANSHAN": base + "/nav/", "ECO_URL_NAV_TLIFE": base + "/nav/",
             "ECO_URL_ADDR_META": base + "/addr/meta",
             "ECO_URL_BROKER_TY": base + "/broker/ty", "ECO_URL_BROKER_MOI": base + "/broker/moi", "ECO_URL_BROKER_BRANCH": base + "/broker/branch",

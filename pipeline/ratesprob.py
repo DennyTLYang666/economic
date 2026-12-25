@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
-"""聯準會利率預期：Polymarket 預測市場機率 ＋ Yahoo 聯邦基金期貨估算（交叉檢查）。
+"""聯準會利率預期：預測市場機率（Kalshi，備援 Polymarket）＋ Yahoo 聯邦基金期貨估算（交叉檢查）。
 
 兩個來源都是「市場押注」，不是預測，也不是 CME FedWatch 官方數字：
-  1. Polymarket（Gamma API，免金鑰）：每次 FOMC 會議的「降息／不動／升息」市場，價格就是隱含機率。
+  1. 預測市場：每次 FOMC 會議的「降息／不動／升息」市場，價格就是隱含機率。先抓 Kalshi（公開行情，免金鑰），
+     失敗才試 Polymarket（2026-11 中起對排程一律回 HTTP 406）。
   2. Yahoo 30 天期聯邦基金期貨（ZQ）：隱含利率＝100−價格，換算下一次會議的降／不動／升機率（簡化版，25bp 一檔）。
 任何一邊失敗都只是少一邊，不影響其他資料。
 """
@@ -19,6 +20,7 @@ MONTHS = ["january", "february", "march", "april", "may", "june", "july", "augus
 FUT_CODE = "FGHJKMNQUVXZ"  # 期貨月份代碼：1 月 F … 12 月 Z
 DEFAULT = {
     "fomc": [],  # 美東決議日（YYYY-MM-DD），在 config/rates.json 維護
+    "kalshi_series": "KXFEDDECISION",
     "queries": ["tag_slug=fed&closed=false&limit=100",
                 "tag_slug=fed-rates&closed=false&limit=100",
                 "closed=false&active=true&limit=500&order=volume24hr&ascending=false"],
@@ -52,6 +54,46 @@ def next_meeting(cfg, today):
         if _d(s) >= today:
             return _d(s)
     return None
+
+
+# ---------- Kalshi ----------
+def _num(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _kalshi_price(m):
+    """買賣價差 10 分以內取中間價，否則用最後成交價（冷門選項的掛單可能很離譜）。"""
+    bid, ask, last = (_num(m.get(k)) for k in ("yes_bid_dollars", "yes_ask_dollars", "last_price_dollars"))
+    p = (bid + ask) / 2 if bid is not None and ask is not None and 0 <= ask - bid <= 0.10 else last
+    return p if p is not None and 0 <= p <= 1 else None
+
+
+def parse_kalshi(markets, cfg, today):
+    """markets＝Kalshi /markets 的清單；代號如 KXFEDDECISION-27JAN-C25（C 降、H 升、H0 不動）。回傳格式同 parse_polymarket。"""
+    acc = {}
+    for m in markets or []:
+        k = re.search(r"-(\d{2})([A-Z]{3})-([CH])(\d+)$", str(m.get("ticker") or "")) if isinstance(m, dict) else None
+        mon = next((i + 1 for i, x in enumerate(MONTHS) if k and x[:3].upper() == k.group(2)), None)
+        p = _kalshi_price(m) if mon else None
+        meet = next((s for s in cfg["fomc"] if mon and _d(s) >= today and (_d(s).year % 100, _d(s).month) == (int(k.group(1)), mon)), None)
+        if p is None or not meet:
+            continue
+        a = acc.setdefault(meet, {"cut": 0.0, "hold": 0.0, "hike": 0.0, "vol": 0.0, "n": 0})
+        a["hold" if int(k.group(4)) == 0 else "cut" if k.group(3) == "C" else "hike"] += p
+        a["n"] += 1
+        a["vol"] += _num(m.get("volume_fp")) or 0
+    return acc
+
+
+def fetch_kalshi(cfg, today):
+    body = json.loads(http_get("%s?series_ticker=%s&status=open&limit=200" % (url("KALSHI"), urllib.parse.quote(cfg["kalshi_series"]))))
+    acc = parse_kalshi(body.get("markets") if isinstance(body, dict) else None, cfg, today)
+    if not acc:
+        raise SourceError("沒有符合的 FOMC 市場")
+    return to_rows(acc)
 
 
 # ---------- Polymarket ----------
@@ -146,6 +188,22 @@ def fetch_polymarket(cfg, today):
     acc = parse_polymarket(events, cfg, today)
     if not acc:
         raise SourceError("預測市場找不到 FOMC 利率市場%s" % ("（" + "；".join(errs[:2]) + "）" if errs else "（查詢成功但沒有符合的市場，可能市場名稱改了）"))
+    return to_rows(acc)
+
+
+def fetch_market(cfg, today):
+    """預測市場：依序試各來源，回傳 (來源名稱, meetings)；全部失敗才 raise。"""
+    errs = []
+    for name, fn in (("Kalshi", fetch_kalshi), ("Polymarket", fetch_polymarket)):
+        try:
+            return name, fn(cfg, today)
+        except (SourceError, ValueError, KeyError, TypeError, AttributeError) as e:
+            errs.append("%s：%s" % (name, str(e).split("：", 1)[-1][:60]))
+    raise SourceError("；".join(errs))
+
+
+def to_rows(acc):
+    """各會議的選項合計 → 百分比清單，依日期排序。"""
     out = []
     for d in sorted(acc):
         a = acc[d]
@@ -208,9 +266,9 @@ def build(cfg, fred_upper, today, now):
     doc["next"] = {"date": meet.isoformat(), "days": (meet - today).days}
     doc["poly"], doc["futures"] = {"ok": False}, {"ok": False}
     try:
-        rows = fetch_polymarket(cfg, today)
-        doc["poly"] = {"ok": True, "meetings": rows[:4]}
-    except (SourceError, ValueError, KeyError, TypeError) as e:
+        name, rows = fetch_market(cfg, today)
+        doc["poly"] = {"ok": True, "source": name, "meetings": rows[:4]}  # 欄位名 poly 沿用，前端與舊資料都認得
+    except SourceError as e:
         doc["poly"]["error"] = str(e)[:160]
         warns.append("利率預期（預測市場）：%s" % doc["poly"]["error"])
     if effr is None:

@@ -23,6 +23,7 @@ URLS = {
     "CALENDAR": "https://nfs.faireconomy.media/ff_calendar_thisweek.json",
     "CALENDAR_NEXT": "https://nfs.faireconomy.media/ff_calendar_nextweek.json",
     "NEWS": "https://news.google.com/rss/search",
+    "KALSHI": "https://api.elections.kalshi.com/trade-api/v2/markets",
     "POLYMARKET": "https://gamma-api.polymarket.com/events",
     "AI": "https://api.anthropic.com/v1/messages",
     "NDC_META": "https://data.gov.tw/api/v2/rest/dataset/6099",

@@ -34,7 +34,7 @@ class Base(unittest.TestCase):
         self._saved = dict(os.environ)
         os.environ.update(self.env)
         os.environ["ECO_BACKOFF"] = "0"
-        for k in ("MOCK_FAIL", "MOCK_YAHOO_DOWN", "MOCK_JUMP", "MOCK_NEWS_BIG", "MOCK_AI_FAIL", "ANTHROPIC_API_KEY", "MOCK_POLY_FAIL", "MOCK_ZQ_RATE", "MOCK_ESUN_DOWN", "MOCK_ESUN_BAD", "MOCK_BROKER_DOWN", "MOCK_ADDR_DOWN", "MOCK_WEATHER_DOWN", "MOCK_OVERPASS", "MOCK_FOOD_DOWN", "MOCK_SPOT_DOWN", "MOCK_SPOT_ODD"):
+        for k in ("MOCK_FAIL", "MOCK_YAHOO_DOWN", "MOCK_JUMP", "MOCK_NEWS_BIG", "MOCK_AI_FAIL", "ANTHROPIC_API_KEY", "MOCK_POLY_FAIL", "MOCK_KALSHI_FAIL", "MOCK_ZQ_RATE", "MOCK_ESUN_DOWN", "MOCK_ESUN_BAD", "MOCK_BROKER_DOWN", "MOCK_ADDR_DOWN", "MOCK_WEATHER_DOWN", "MOCK_OVERPASS", "MOCK_FOOD_DOWN", "MOCK_SPOT_DOWN", "MOCK_SPOT_ODD"):
             os.environ.pop(k, None)
 
     def tearDown(self):
@@ -681,6 +681,16 @@ class TestRates(Base):
         self.assertEqual(c("Will the Fed increase rates by 25+ bps"), "hike")
         self.assertIsNone(c("Will Bitcoin hit 150k"))
 
+    def test_kalshi_first_then_polymarket(self):
+        name, rows = ratesprob.fetch_market(self.cfg(), self.TODAY)
+        by = {r["date"]: r for r in rows}
+        self.assertEqual((name, sorted(by)), ("Kalshi", ["2026-12-09", "2027-01-27"]))  # 不在 FOMC 清單的會議不列
+        d = by["2026-12-09"]
+        self.assertEqual((d["cut"], d["hold"], d["hike"], d["markets"]), (43.0, 55.0, 2.0, 5))
+        self.assertAlmostEqual(by["2027-01-27"]["hold"], 66.7, delta=0.1)  # 合計 90%：正規化
+        os.environ["MOCK_KALSHI_FAIL"] = "1"
+        self.assertEqual(ratesprob.fetch_market(self.cfg(), self.TODAY)[0], "Polymarket")
+
     def test_polymarket_parse_and_normalize(self):
         rows = ratesprob.fetch_polymarket(self.cfg(), self.TODAY)
         by = {r["date"]: r for r in rows}
@@ -722,7 +732,7 @@ class TestRates(Base):
         self.assertFalse(doc["gap_warn"])
 
     def test_gap_warning_when_sources_disagree(self):
-        os.environ["MOCK_ZQ_RATE"] = "3.60"  # 期貨預期降 ~40bp（上限 100%），Polymarket 只有 43%
+        os.environ["MOCK_ZQ_RATE"] = "3.60"  # 期貨預期降 ~40bp（上限 100%），預測市場只有 43%
         doc, _ = ratesprob.build(self.cfg(), [(date(2026, 11, 6), 4.0)], self.TODAY, datetime(2026, 11, 7, tzinfo=run.TZ))
         self.assertTrue(doc["gap_warn"])
         self.assertGreater(doc["gap"], 15)
