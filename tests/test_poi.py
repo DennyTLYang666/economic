@@ -140,7 +140,7 @@ class ImportCache(unittest.TestCase):
         site = self.tmp / "site"
         self.assertEqual(poi.import_cache(c, self.tmp / "cache", site, NOW), (2, 0))
         idx = json.loads((site / "poi" / "index.json").read_text(encoding="utf-8"))
-        self.assertEqual(idx["tiles"]["75_70"], {"n": 26, "at": "2026-12-15T09:00:00+08:00", "q": 1})
+        self.assertEqual({k: v for k, v in idx["tiles"]["75_70"].items() if k != "h"}, {"n": 26, "at": "2026-12-15T09:00:00+08:00", "q": 1})
         self.assertEqual(idx["fields"][5:], ["sub", "src", "cls", "attr"])
         self.assertEqual({c["id"] for c in idx["taxonomy"]["cls"]} >= {"tea", "buffet", "oldsnack", "c711"}, True)
         self.assertIn({"id": "conv", "name": "超商", "icon": "🏪", "color": "#e8710a", "cat": "daily", "kinds": ["convenience"]}, idx["subs"])

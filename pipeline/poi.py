@@ -9,7 +9,7 @@
   - 某格失敗：那一格保留舊檔、舊時間，其他格照常更新（部分失敗不覆蓋舊輸出）。
     重抓筆數掉到舊的 min_keep_ratio 以下（舊的至少 20 筆時）視為異常，也保留舊檔。
 輸出（data/site/poi/）：
-  index.json／.js     格網、區域、分類、每格 {n: 筆數, at: 抓取時間}、summary（格數、筆數、最舊／最新）
+  index.json／.js     格網、區域、分類、每格 {n: 筆數, at: 抓取時間, h: 內容識別碼}、summary（格數、筆數、最舊／最新）
   t_<ix>_<iy>.json／.js  一格的 POI，每筆 [緯度, 經度, 名稱, 分類, 類型]；沒有資料的格子不出檔（index 裡 n=0）
   LICENSE.md          ODbL 授權說明（資料是 OSM 的衍生資料庫，公開時須以 ODbL 提供並標示來源）
   ix＝floor((經度 − origin_lon) ÷ tile)、iy＝floor((緯度 − origin_lat) ÷ tile)。index 的 tiles 裡沒有的格子＝還沒抓過（顯示「沒有機能資料」，不可當成「附近沒有」）。
@@ -25,6 +25,7 @@
 改了 build_query 就把 QUERY_VER 加 1：舊查詢抓的格子排在「沒抓過」之後慢慢重抓。
 """
 import argparse
+import hashlib
 import json
 import math
 import re
@@ -142,6 +143,7 @@ LICENSE_MD = """# 地圖機能資料（data/site/poi/）授權說明
   - `tyc`：桃園市政府 停車率（路外、路邊）。
   - `manual`：eco-data 手動補充（`config/poi_extra.json`）。
   - 每格 `index.json` 的 `x` 是補充點筆數；格子只有補充點、沒有 `at`＝OSM 還沒抓過。
+  - `h` 是這格內容的識別碼：`h` 變了＝內容變了（筆數相同也看得出來），沒變就不用重抓。
 - `l_<ix>_<iy>.js`（座標 → 里、鄰）由各縣市政府「門牌位置坐標」資料整理，`sch_<縣市>.js`（國中小學區）由各縣市教育局（處）公告的學區表整理，依政府資料開放授權條款使用或引用公告內容；**實際入學以學校與教育局公告為準**。
 - 每格的抓取時間在 `index.json` 的 `tiles`；資料可能過期或不完整（OSM 在台灣的小店收錄不完整），**沒有資料不代表附近沒有**。
 - 本資料夾不含任何客戶或個人資料。
@@ -701,7 +703,24 @@ def summary(cfg, tiles, now):
     return whole
 
 
+def tile_hash(rows):
+    """格子內容的識別碼（8 碼）。CRM 的 server/poi_svc.py 用同一個算法核對，改這裡兩邊要一起改。"""
+    text = json.dumps(rows, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:8]
+
+
+def with_hash(d, tiles):
+    """每格補上 h（依現在的格子檔算）。沒資料或讀不到檔的不給 h。"""
+    out = {}
+    for k, t in tiles.items():
+        t = {a: b for a, b in (t or {}).items() if a != "h"}
+        rows = _read_rows(d, k) if t.get("n") else []
+        out[k] = dict(t, h=tile_hash(rows)) if rows else t
+    return out
+
+
 def write_index(d, cfg, tiles, now):
+    tiles = with_hash(d, tiles)
     doc = {
         "version": 2,
         "updated": now.isoformat(timespec="seconds"),

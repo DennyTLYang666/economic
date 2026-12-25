@@ -2,7 +2,6 @@
 import json
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -16,7 +15,6 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from pipeline import doors, gov_poi, lin, mapbuild, osm_pbf, poi, poi_tax, school  # noqa: E402
 
-NODE = shutil.which("node")
 GRID = {"origin_lat": 21.6, "origin_lon": 117.95, "tile": 0.04}
 
 
@@ -127,27 +125,6 @@ class Lin(unittest.TestCase):
         b.add("taoyuan", "桃園區", "中正里", 2, 24.99, lon - 0.0004)
         t = b.tiles()
         self.assertEqual({len(x["g"]) for x in t.values()}, {2})      # 兩邊的格子都查得到對方
-
-    @unittest.skipUnless(NODE, "沒有 node")
-    def test_js_same_as_python(self):
-        s = (ROOT / "map.html").read_text(encoding="utf-8")
-        core = s[s.index("/* <school-core>"):s.index("/* </school-core> */")]
-        doc, pts = grid_doc(), [[24.9901, 121.3101], [24.9901, 121.3103], [24.9912, 121.3129], [24.9901, 121.3200]]
-        js = core + "\nconst doc=%s,g=%s,sch=%s,pts=%s;" % tuple(json.dumps(x, ensure_ascii=False) for x in (doc, GRID, SCH, pts)) + """
-        const out=pts.map(p=>{const c=SchoolCore.near(doc,g,p[0],p[1],3),r=SchoolCore.decide(c,{taoyuan:sch});
-          return {c:c.map(x=>[x.c,x.d,x.v,x.nb]),m:r&&r.main.list.map(x=>[x.name,x.common]),o:r&&r.others.map(x=>x.list.map(y=>y.name))};});
-        const s=SchoolCore.same;
-        process.stdout.write(JSON.stringify({out,same:[s('桃園市立中正國民小學','中正國小'),s('桃園市桃園區中正國民小學','中正國小'),s('中正國小','中山國小'),s('大中正國小','中正國小'),s('臺北市立大安國民中學','大安國中')]}));"""
-        p = subprocess.run([NODE, "-e", js], capture_output=True, text=True, encoding="utf-8", timeout=30)
-        self.assertEqual(p.returncode, 0, p.stderr)
-        r = json.loads(p.stdout)
-        for q, o in zip(pts, r["out"]):
-            self.assertEqual([tuple(x) for x in o["c"]], [x[1:] for x in lin.near(doc, GRID, *q)])
-        self.assertEqual(r["out"][0]["m"], [["甲國小", False], ["丙國中", False]])
-        self.assertEqual(r["out"][0]["o"], [["乙國小", "丙國中"]])     # 隔壁鄰學校不同＝標學區交界
-        self.assertEqual(r["out"][2]["m"], [["乙國小", True], ["丙國中", False]])
-        self.assertIsNone(r["out"][3]["m"])
-        self.assertEqual(r["same"], [True, True, False, False, True])
 
 
 class Gov(unittest.TestCase):

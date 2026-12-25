@@ -1,9 +1,0 @@
-// Cloudflare Workers：小楊機能地圖（map.html 部署成 index.html；網址不寫在 repo 裡）
-// 機能資料不放這裡：部署時把 map.html 的 BASE 換成 eco-data 網站的 poi/（repo 變數 ECO_BASE），用 JSONP 跨站讀。
-{
-  "name": "map",
-  "compatibility_date": "2026-12-01",
-  "workers_dev": true,
-  "preview_urls": false,
-  "assets": { "directory": "./_map" }
-}

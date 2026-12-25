@@ -13,9 +13,7 @@ on:
       - "config/**"
       - ".github/workflows/update.yml"
       - "wrangler.jsonc"
-      - "wrangler.map.jsonc"
-      # 人推的地圖頁與地圖資料也要部署（2026-12-25：只推資料時沒觸發，線上一直是舊的）；Actions 自己推的不會觸發
-      - "map.html"
+      # 人推的地圖資料也要部署（2026-12-25：只推資料時沒觸發，線上一直是舊的）；Actions 自己推的不會觸發
       - "index.html"
       - "data/site/poi/**"
   workflow_dispatch:
@@ -110,14 +108,26 @@ jobs:
           done
           exit 1
 
+      # 地圖頁在獨立的 repo map（2026-12-25 起，自己部署到 Cloudflare）。Pages 備援站照舊放一份 map.html，已經分享出去的舊連結才不會斷。
+      # 抓不到就這次不放，不影響資料更新
+      - name: 取地圖頁（只給 Pages 備援站）
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          repository: DennyTLYang666/map
+          path: _map_repo
+          sparse-checkout: index.html
+          sparse-checkout-cone-mode: false
+
       # 只佈署網站需要的檔案；data/series（歷史）不公開
       - name: 組出要佈署的網站
         run: |
           mkdir -p _site/data
-          cp index.html map.html _site/
+          cp index.html _site/
+          if [ -s _map_repo/index.html ]; then cp _map_repo/index.html _site/map.html; else echo "::warning::取不到地圖頁，這次 Pages 備援站沒有 map.html（Cloudflare 的地圖不受影響）"; fi
           touch _site/.nojekyll
           cp -r data/site _site/data/site
-          # Cloudflare 的 eco-data 站：根目錄＝data/site（只有資料，沒有 index.html、map.html）
+          # Cloudflare 的 eco-data 站：根目錄＝data/site（只有資料，沒有 index.html）
           mkdir -p _eco
           cp -r data/site/. _eco/
           # 資料可跨網域讀（CRM、schedule 用 fetch；map 用 JSONP 不需要），短快取避免舊資料當即時
@@ -168,34 +178,3 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: deploy
-
-  # map 不依賴這次抓的資料（資料從 eco-data 站讀），所以不等 update：資料更新失敗時 map 照樣能部署
-  map:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    env:
-      ECO_BASE: ${{ vars.ECO_BASE }}   # 選用（Settings → Variables）：eco-data 網站網址，結尾要有 /；用自訂網域時才需要
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: |
-            wrangler.map.jsonc
-            map.html
-          sparse-checkout-cone-mode: false
-      # map：map.html → index.html；有設 ECO_BASE 時 BASE 從 data/site/poi/ 換成 eco-data 網站的 poi/（eco-data 站要先有資料；第一次部署後就不需要等）
-      - name: 組出 map 網站
-        run: |
-          case "$ECO_BASE" in ""|https://*/) ;; *) echo "::error::ECO_BASE 要是 https:// 開頭、/ 結尾"; exit 1;; esac
-          mkdir -p _map
-          cp map.html _map/index.html
-          n=$(grep -c "const BASE = 'data/site/poi/';" _map/index.html || true)
-          if [ "$n" != "1" ]; then echo "::error::map.html 的 BASE 那一行變了（找到 $n 處），請更新這個步驟"; exit 1; fi
-          # 沒設 ECO_BASE：不換，map.html 會從自己的 workers.dev 網址推出 eco-data 站（siteBase）
-          if [ -n "$ECO_BASE" ]; then sed -i "s#const BASE = 'data/site/poi/';#const BASE = '${ECO_BASE}poi/';#" _map/index.html; fi
-      - name: 部署到 Cloudflare（map）
-        uses: cloudflare/wrangler-action@v4
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: deploy --config wrangler.map.jsonc

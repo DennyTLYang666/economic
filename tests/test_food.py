@@ -125,11 +125,28 @@ class Refresh(Base):
         st = food.refresh(food.load_cfg({}), self.pcfg, self.tmp, NOW, get=fake_get())
         self.assertTrue(st["ok"])
         idx = self.idx()
-        self.assertEqual(idx["tiles"][KEY], {"n": 3, "x": 3})   # 沒有 at：OSM 還沒抓過
+        self.assertEqual(idx["tiles"][KEY], {"n": 3, "x": 3, "h": poi.tile_hash(self.tile())})   # 沒有 at：OSM 還沒抓過
         self.assertIn(KEY, poi.plan(self.pcfg, idx["tiles"], NOW)[:285])
         self.assertEqual(idx["summary"]["done"], 0)
         self.assertEqual(idx["summary"]["pois"], 3)
         self.assertEqual(len(self.tile()), 3)
+
+    def test_hash_changes_when_count_same(self):
+        # 補充點一增一減、筆數相同：at、n、x 都不變，只有 h 看得出來
+        d = poi.out_dir(self.site)
+        d.mkdir(parents=True)
+        poi.write_tile(d, KEY, [[24.95, 121.18, "公園", "other", "park", "park"]])
+        poi.write_index(d, self.pcfg, {KEY: {"n": 1, "at": NOW.isoformat()}}, NOW)
+
+        def put(name):
+            poi.apply_extras(self.pcfg, self.site, NOW, extras={KEY: [[24.94, 121.17, name, "transit", "parking", "parking", "tyc", "park_lot", ""]]})
+            return self.idx()["tiles"][KEY]
+        a, b, again = put("甲停車場"), put("乙停車場"), put("乙停車場")
+        self.assertEqual({k: v for k, v in a.items() if k != "h"}, {k: v for k, v in b.items() if k != "h"})
+        self.assertNotEqual(a["h"], b["h"])
+        self.assertEqual(b, again)   # 內容沒變：識別碼不變，讀的人不用重抓
+        gone = poi.with_hash(d, {KEY: {"n": 0, "at": "x", "h": "old"}, "1_1": {"n": 2}})
+        self.assertEqual(gone, {KEY: {"n": 0, "at": "x"}, "1_1": {"n": 2}})   # 變成沒資料、讀不到檔：不留舊識別碼
 
     def test_source_failure_keeps_old(self):
         food.refresh(food.load_cfg({}), self.pcfg, self.tmp, NOW, get=fake_get())

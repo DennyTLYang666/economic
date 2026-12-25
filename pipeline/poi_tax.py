@@ -600,7 +600,7 @@ BRAND_META = {
 }
 BRAND_NOTE_OFFICIAL = "「官方品牌」＝這個點在 OpenStreetMap 標了該連鎖的 Wikidata 品牌 ID；只代表是該連鎖的門市，不是店家或品牌方的認證。"
 
-# 分享用的單一目的（map.html?for=parking&obj=…&lat=…&lon=…）：只顯示這些小類，最近的先列
+# 分享用的單一目的（地圖頁 ?for=parking&obj=…&lat=…&lon=…）：只顯示這些小類，最近的先列
 #   (id, 名稱, 圖示, 別名（網址 for= 也收中文）, 小類, 篩選 [(標籤, 小類)]，說明)
 FOCUS = [
     ("parking", "停車", "🅿️", ["車位", "停車", "停車位", "停車場", "park"], ["carpark", "roadside", "motopark"],
