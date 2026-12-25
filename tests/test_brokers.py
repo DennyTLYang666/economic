@@ -48,6 +48,19 @@ class Unit(unittest.TestCase):
         self.assertEqual(brokers.brand_of("", "某某地產有限公司"), (None, None, None))
 
 
+    def test_repair(self):
+        fix = {"names": {"1": "喆測不動產有限公司", "2": "別的名字有限公司"}, "address": {"甲區?里": "甲區菓里"}}
+        b = [{"name": "?測不動產有限公司", "ubn": "1", "address": "甲區?里1號", "phone": "900000001"}, {"name": "?乙有限公司", "ubn": "2", "address": None, "phone": "03-0000000"},
+             {"name": "好的有限公司", "ubn": None, "address": "乙", "phone": "30000000"}]
+        r = [{"hq": "?測不動產有限公司", "ubn": "1", "store": "?測不動產有限公司-甲分公司", "address": "乙&#33747;", "hq_address": "甲區?里1號"}]
+        brokers.repair(b, r, fix)
+        self.assertEqual([(x["name"], x["address"], x["phone"]) for x in b],
+                         [("喆測不動產有限公司", "甲區菓里1號", "0900000001"), ("?乙有限公司", None, "03-0000000"), ("好的有限公司", "乙", "030000000")])   # 對不上的不亂改
+        self.assertEqual((r[0]["hq"], r[0]["store"], r[0]["address"], r[0]["hq_address"]), ("喆測不動產有限公司", "喆測不動產有限公司-甲分公司", "乙菓", "甲區菓里1號"))
+        d = json.loads(brokers.NAMES.read_text(encoding="utf-8"))
+        self.assertFalse([n for n in d["names"].values() if "?" in n or any(0xE000 <= ord(c) <= 0xF8FF for c in n)])
+
+
 class Geo(unittest.TestCase):
     def test_parse(self):
         p = addrgeo.parse("桃園市中壢區青溪里永能路四十七號(1樓)")

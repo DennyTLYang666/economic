@@ -7,19 +7,24 @@
   127644 內政部 不動產經紀業設立分處所資料：直營連鎖在桃園的分店（店名、地址；沒有電話）
   157689 桃園市門牌位置坐標資料：分處所只有地址，用門牌比對補座標（見 pipeline/addrgeo.py；失敗只是沒座標，不影響名冊）
 
+名冊把罕用字存成「?」（喆禮 → ?禮），有的電話掉了開頭的 0：repair() 修好再輸出，對照表在 config/broker_names.json。
 只輸出公司層級的公開營業資料；負責人姓名不輸出。
 名冊一個月才變動幾筆，日更時超過 REFRESH_DAYS 天才重抓；抓不到就保留上一版（加值資料，不讓整體失敗）。
 """
 import csv
+import html
 import io
+import json
 import re
 from collections import Counter
+from pathlib import Path
 
 from . import addrgeo
 from .addrgeo import twd97_to_wgs84
 from .common import SourceError, http_get, url
 
 REFRESH_DAYS = 7
+NAMES = Path(__file__).resolve().parent.parent / "config" / "broker_names.json"
 CITY = "桃園市"
 MIN_BROKERS = 300  # 桃園約 1,100 家；少於這個數字視為來源異常，不更新
 LICENSE = "政府資料開放授權條款-第1版"
@@ -93,6 +98,32 @@ def fetch():
     return raw
 
 
+def _match(bad, good):
+    """除了「?」那格，其他字都一樣"""
+    return "?" in bad and len(bad) == len(good) and all(a in (b, "?") for a, b in zip(bad, good))
+
+
+def repair(brokers, branches, fix=None):
+    """補名冊缺字與電話開頭的 0（就地改）。只改對得上統一編號、而且只差缺字的名稱"""
+    fix = fix or json.loads(NAMES.read_text(encoding="utf-8"))
+    for x in brokers + branches:
+        key, good = "name" if "name" in x else "hq", fix["names"].get(x.get("ubn") or "")
+        bad = x[key]
+        if good and _match(bad, good):
+            x[key] = good
+            if x.get("store"):
+                x["store"] = x["store"].replace(bad, good)
+        for k in ("address", "hq_address", "store"):                     # 有的字寫成 &#33747;（菓）
+            if x.get(k):
+                x[k] = html.unescape(x[k])
+        for k in ("address", "hq_address"):
+            for a, b in fix["address"].items():
+                if x.get(k):
+                    x[k] = x[k].replace(a, b)
+        if re.fullmatch(r"9\d{8}|3\d{7}", x.get("phone") or ""):       # 手機 9 碼、03 市話 8 碼：試算表存成數字，0 不見了
+            x["phone"] = "0" + x["phone"]
+
+
 def geocode_branches(branches, raw):
     """分處所補座標；回傳 geo 狀態（寫進 doc["geo"]）"""
     geo = {"source": {"id": addrgeo.DATASET, "name": addrgeo.NAME, "url": "https://data.gov.tw/dataset/" + addrgeo.DATASET,
@@ -150,6 +181,7 @@ def build(raw, now):
                          "ubn": _s(n.get("BusinessAdministrationNumber")), "org_type": _s(n.get("organizational_type")),
                          "biz_items": _items(n.get("businessitems_real_estate_broking"), n.get("businessitems_rea1_estate_selling")),
                          "brand": brand, "kind": kind, "franchisor": franchisor})
+    repair(brokers, branches)
     geo = geocode_branches(branches, raw)
     brokers.sort(key=lambda b: (b["district"] or "", b["name"]))
     branches.sort(key=lambda b: (b["hq"], b["store"] or "", b["address"] or ""))
