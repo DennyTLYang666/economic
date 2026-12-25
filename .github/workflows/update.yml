@@ -41,6 +41,8 @@ jobs:
     timeout-minutes: 25  # 日更另補地圖機能（每次最多 20 格、約 7 分鐘上限，見 config/poi.json）
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}   # 排隊時別的工作可能已經存了新資料：拿開始執行當下的最新版，不拿觸發當時的，免得存回時衝突
 
       - uses: actions/setup-python@v5
         with:

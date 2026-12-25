@@ -23,6 +23,8 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}   # 排隊時別的工作可能已經存了新資料：拿開始執行當下的最新版，不拿觸發當時的，免得存回時衝突
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
