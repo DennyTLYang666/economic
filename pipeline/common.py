@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TZ = timezone(timedelta(hours=8))  # 台北時間，固定 +08:00
 UA = "Mozilla/5.0 (eco-dashboard/3.0; +https://github.com)"
-KEEP_DAYS = 540  # 每個標的最多保留的日資料筆數（約 2 年）
+KEEP_DAYS = 1130  # 每個標的最多保留的日資料筆數，也是補抓歷史的天數（3 年多一點：算三年漲跌用；加密貨幣每天都有一筆）
 
 URLS = {
     "YAHOO": "https://query1.finance.yahoo.com/v8/finance/chart",

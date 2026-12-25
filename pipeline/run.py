@@ -17,7 +17,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import bankfx, brokers, build, chips, events, fetch, fnp, food, funds, navhist, news, newsfeed, outlook, parking, poi, ratesprob, spot, stockta, weather
-from .common import ROOT, TZ, SourceError, atomic_write, load_series, merge_bars, save_series, write_pair
+from .common import KEEP_DAYS, ROOT, TZ, SourceError, atomic_write, load_series, merge_bars, save_series, write_pair
 
 MIN_OK_RATIO = 0.5  # 報價成功的標的低於這個比例，視為整體失敗，不更新網站
 NEWS_MAX_AGE = timedelta(hours=3)
@@ -197,7 +197,7 @@ def main(argv=None):
         for k, f in enumerate(todo, 1):
             prog.tick(k, f["id"])
             try:
-                start = (today - timedelta(days=760 if (everything or not fred.get(f["id"])) else 45)).isoformat()
+                start = (today - timedelta(days=KEEP_DAYS if (everything or not fred.get(f["id"])) else 45)).isoformat()
                 fred[f["id"]] = merge_bars(fred.get(f["id"]), fetch.fred_series(f["id"], start))
                 src["fred"]["ok"] += 1
             except SourceError as e:

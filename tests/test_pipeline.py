@@ -417,13 +417,38 @@ class TestUnits(unittest.TestCase):
         self.assertEqual(build.sp(1.5, 1), "+1.5%")
         self.assertEqual(build.md("2026-11-05"), "11/5")
 
+    def test_long_term_change(self):
+        rows = [(date(2023, 12, 22), 50.0), (date(2025, 12, 24), 80.0), (date(2026, 2, 27), 90.0), (date(2026, 6, 24), 100.0), (date(2026, 8, 31), 120.0), (date(2026, 12, 25), 110.0)]
+        self.assertEqual([build.base_before(rows, n) for n in (6, 12, 36)], [100.0, 80.0, 50.0])  # 休市日用前一個交易日
+        self.assertEqual(build.base_before(rows[:5], 6), 90.0)  # 8/31 往前 6 個月＝2/28
+        self.assertIsNone(build.base_before(rows[1:], 36))  # 歷史不夠長
+        self.assertIsNone(build.base_before(rows[:1] + rows[3:], 12))  # 中間缺太久
+        self.assertEqual(build.base_before([(date(2023, 12, 27), 3.0), rows[-1]], 36), 3.0)  # 來源剛好只給三年
+        cfg = {"id": "x", "name": "x", "short": "x", "group": "fx", "kind": "price", "dec": 2}
+        t = build.make_tile(cfg, rows, {}, date(2026, 12, 25))
+        self.assertEqual((t["m6"], t["y1"], t["y3"]), (10.0, 37.5, 120.0))
+        self.assertEqual(build.make_tile(dict(cfg, kind="rate"), rows, {}, date(2026, 12, 25))["y1"], 30.0)  # 利率用相減
+
+    def test_short_history_is_refetched(self):
+        t = date(2026, 12, 25)
+        c = {"id": "x", "kind": "price", "yahoo": ["SPY"]}
+        seen, keep = [], fetch.yahoo_bars
+        fetch.yahoo_bars = lambda s, r: (seen.append(r), ([(date(2022, 1, 3), 9.0), (t, 10.0)], {}))[1]
+        try:
+            bars, _, _ = fetch.fetch_symbol(c, [(date(2025, 1, 2), 9.0), (date(2026, 12, 24), 10.0)], t)
+            fetch.fetch_symbol(c, [(date(2023, 12, 1), 9.0), (date(2026, 12, 24), 10.0)], t)
+        finally:
+            fetch.yahoo_bars = keep
+        self.assertEqual(seen, ["5y", "5d"])
+        self.assertEqual(bars, [(t, 10.0)])  # 太舊的不留
+
     def test_pick_range(self):
         from datetime import date
         t = date(2026, 11, 6)
-        self.assertEqual(fetch.pick_range(None, t), "2y")
+        self.assertEqual(fetch.pick_range(None, t), "5y")
         self.assertEqual(fetch.pick_range(date(2026, 11, 5), t), "5d")
         self.assertEqual(fetch.pick_range(date(2026, 10, 20), t), "1mo")
-        self.assertEqual(fetch.pick_range(date(2025, 1, 1), t), "2y")
+        self.assertEqual(fetch.pick_range(date(2025, 1, 1), t), "5y")
 
     def test_mood_levels(self):
         mk = lambda **kw: {k: {"short": k, "chg": v[0], "value": v[1]} for k, v in kw.items()}

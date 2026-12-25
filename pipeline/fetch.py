@@ -9,23 +9,25 @@ import re
 import urllib.parse
 from datetime import date, datetime, timedelta, timezone
 
-from .common import SourceError, TZ, http_get, num, parse_d, url
+from .common import KEEP_DAYS, SourceError, TZ, http_get, num, parse_d, url
 
 # 暴跌／暴漲的合理上限；超過視為資料異常（例如代號換了、除權資料錯誤），不寫入。VIX 與殖利率不檢查。
 MAX_JUMP = 0.40
 SKIP_JUMP = {"vix"}  # 殖利率（kind＝rate）也不檢查
+HIST = "5y"  # 補抓歷史用的範圍（Yahoo 沒有正式的 3y），抓回來只留最近 KEEP_DAYS 天
+HIST_MIN = 3 * 366  # 最舊一筆要早於這麼多天前，三年漲跌才算得出來
 
 
 # ---------- Yahoo ----------
 def pick_range(last_date, today):
     """依缺口天數選最小的抓取範圍（5d 就夠日常更新；第一次或中斷很久會自動補抓）。"""
     if last_date is None:
-        return "2y"
+        return HIST
     gap = (today - last_date).days
     for limit, rng in ((3, "5d"), (20, "1mo"), (80, "3mo"), (170, "6mo"), (350, "1y")):
         if gap <= limit:
             return rng
-    return "2y"
+    return HIST
 
 
 def yahoo_bars(sym, rng):
@@ -69,10 +71,10 @@ def yahoo_bars(sym, rng):
 
 
 def fetch_symbol(cfg, rows, today, full=False):
-    """抓一個標的；依序嘗試候選代號。full＝直接補抓 2 年（要補最高／最低價時）。回傳 (新 bars, info, 使用的代號)。"""
+    """抓一個標的；依序嘗試候選代號。full＝直接補抓完整歷史（要補最高／最低價時）。回傳 (新 bars, info, 使用的代號)。"""
     rng = pick_range(rows[-1][0] if rows else None, today)
-    if full or (rows and len(rows) < 200):
-        rng = "2y"  # 歷史不足（例如新加入的標的）→ 補抓
+    if full or (rows and (today - rows[0][0]).days < HIST_MIN):
+        rng = HIST  # 歷史不滿三年（新加入的標的、或上市不久）→ 補抓；一樣是 1 個請求
     errs = []
     for sym in cfg["yahoo"]:
         try:
@@ -82,7 +84,7 @@ def fetch_symbol(cfg, rows, today, full=False):
                 jump = abs(bars[-1][1] / prev - 1) if prev else 0
                 if jump > MAX_JUMP:
                     raise SourceError("%s 最新價與前一筆差 %.0f%%，疑似資料異常，未寫入" % (sym, jump * 100))
-            return bars, info, sym
+            return [b for b in bars if (today - b[0]).days <= KEEP_DAYS], info, sym
         except (SourceError, ValueError, KeyError, TypeError) as e:
             errs.append(str(e))
     raise SourceError("；".join(errs))

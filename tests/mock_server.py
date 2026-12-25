@@ -54,7 +54,7 @@ ETF = {"SPY": 735, "EEM": 58, "ILF": 27, "INDA": 52, "MCHI": 55, "VNM": 14, "ASE
        "LQD": 110, "CWB": 81, "BIL": 91.5, "AOR": 70, "VT": 135, "IEF": 96}
 for _k, _v in ETF.items():
     LAST[_k] = (float(_v), 0.4 if _k not in ("EEM", "GDX", "XLK") else -1.8)
-RANGE_DAYS = {"5d": 5, "1mo": 22, "3mo": 66, "6mo": 130, "1y": 252, "2y": 504}
+RANGE_DAYS = {"5d": 5, "1mo": 22, "3mo": 66, "6mo": 130, "1y": 252, "2y": 504, "5y": 1260}
 FRED_LEVEL = {"DTWEXBGS": 121.0, "DFII10": 1.9, "DGS2": 4.1, "T10YIE": 2.3, "VIXCLS": 20.0, "DFEDTARU": 4.0, "BAMLH0A0HYM2": 3.2}
 FRED_MONTHLY = {"CPIAUCNS": (310.0, 0.003), "CPILFENS": (318.0, 0.0025), "PPIFID": (145.0, 0.004), "PCEPI": (126.0, 0.003),
                 "PAYEMS": (159000.0, 90.0), "UNRATE": (4.2, 0.0),

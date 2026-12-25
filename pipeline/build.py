@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 """把序列資料算成網站要的 JSON（概覽、趨勢、總經、燈號、行事曆）。純函式，不做網路與檔案存取。"""
+import bisect
+import calendar
 import re
 from collections import Counter
 from datetime import date, timedelta
@@ -46,6 +48,17 @@ def streak(closes):
     return n
 
 
+def base_before(rows, months):
+    """幾個月前同一天的收盤（那天休市就用前一個交易日）；歷史不夠長回傳 None。"""
+    last = rows[-1][0]
+    y, m = divmod(last.year * 12 + last.month - 1 - months, 12)
+    target = date(y, m + 1, min(last.day, calendar.monthrange(y, m + 1)[1]))
+    i = bisect.bisect_right(rows, target, key=lambda r: r[0]) - 1
+    if i >= 0:
+        return rows[i][1] if (target - rows[i][0]).days <= 10 else None  # 中間缺太久就不算
+    return rows[0][1] if (rows[0][0] - target).days <= 7 else None  # 來源剛好只給三年（FRED 部分序列）：差幾天可接受
+
+
 def make_tile(cfg, rows, status, today):
     if len(rows) < 2:
         return None
@@ -58,6 +71,7 @@ def make_tile(cfg, rows, status, today):
          "dec": cfg["dec"], "value": round(last, 5), "prev": round(prev, 5), "chg": round(chg(last, prev), 3),
          "w1": round(chg(last, rows[-6][1]), 3) if len(rows) >= 6 else None,
          "m1": round(chg(last, rows[-22][1]), 3) if len(rows) >= 22 else None,
+         **{k: None if b is None else round(chg(last, b), 3) for k, b in ((k, base_before(rows, n)) for k, n in (("m6", 6), ("y1", 12), ("y3", 36)))},
          "date": last_d.isoformat(), "spark": [round(c, 4) for c in closes[-SPARK_N:]],
          "streak": streak(closes[-30:]), "stale": (not status.get("ok", True)) or (today - last_d).days > 6}
     if cfg["group"] in HIGH_GROUPS and len(rows) >= 30:
