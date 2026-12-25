@@ -17,6 +17,8 @@ KEEP_DAYS = 540  # 每個標的最多保留的日資料筆數（約 2 年）
 
 URLS = {
     "YAHOO": "https://query1.finance.yahoo.com/v8/finance/chart",
+    "SPOT_GOLDAPI": "https://api.gold-api.com/price",  # 貴金屬現貨（XAUUSD…；見 pipeline/spot.py）
+    "SPOT_SWISSQUOTE": "https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument",  # 現貨備援
     "FRED": "https://fred.stlouisfed.org/graph/fredgraph.csv",
     "CALENDAR": "https://nfs.faireconomy.media/ff_calendar_thisweek.json",
     "CALENDAR_NEXT": "https://nfs.faireconomy.media/ff_calendar_nextweek.json",

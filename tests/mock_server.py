@@ -38,12 +38,15 @@ LAST = {  # 代號: (最後一天收盤, 最後一天漲跌 %)
     "2330.TW": (2240.0, -0.88), "^TWII": (41574.72, -3.20), "^KS11": (5383.65, -5.28), "^N225": (61077.90, -1.79),
     "^HSI": (24796.98, 3.67), "000001.SS": (3689.91, 0.10), "^BSESN": (79310.01, 2.60), "^GDAXI": (26283.28, -0.58),
     "TWD=X": (32.876, 0.35), "DX-Y.NYB": (101.3, -0.2), "JPY=X": (157.90, -0.4), "KRW=X": (1338.8, -0.3),
-    "EURUSD=X": (1.1231, 0.2), "^TNX": (4.84, -0.05), "^VIX": (27.0, 60.0), "XAUUSD=X": (4100.0, 1.2),
+    "EURUSD=X": (1.1231, 0.2), "^TNX": (4.84, -0.05), "^VIX": (27.0, 60.0), "GC=F": (4100.0, 1.2),
     "BZ=F": (93.0, -3.0), "CL=F": (88.0, -2.5),
     "AUDUSD=X": (0.66, 0.3), "GBPUSD=X": (1.31, 0.1), "NZDUSD=X": (0.60, 0.2), "CNY=X": (7.18, -0.1), "ZAR=X": (18.2, 0.6),
     "CAD=X": (1.39, 0.1), "CHF=X": (0.88, -0.2), "HKD=X": (7.78, 0.0), "SGD=X": (1.32, 0.1),
     "^VXN": (31.0, 40.0), "^VVIX": (130.0, 30.0), "^MOVE": (118.0, 9.0), "^SKEW": (151.0, 3.0), "^OVX": (48.0, 12.0), "^GVZ": (24.0, 8.0),
-    "^IRX": (4.30, -0.01), "^FVX": (4.35, -0.04), "^TYX": (4.95, -0.03), "XAGUSD=X": (52.0, 1.5),
+    "^IRX": (4.30, -0.01), "^FVX": (4.35, -0.04), "^TYX": (4.95, -0.03), "SI=F": (52.0, 1.5), "PL=F": (1400.0, 0.5), "PA=F": (930.0, 0.4),
+    "NG=F": (3.1, 1.0), "HG=F": (5.5, 0.6), "ZC=F": (445.0, 0.2), "ZS=F": (1276.0, 0.3), "ZW=F": (550.0, -0.2),
+    "^RUT": (2700.0, -4.0), "^STOXX50E": (6257.0, -0.6), "^FTSE": (10938.0, -0.3),
+    "THB=X": (33.9, 0.1), "VND=X": (25990.0, 0.0), "IDR=X": (18347.0, 0.1), "MYR=X": (4.155, 0.1), "INR=X": (92.8, 0.1),
     "USDT-USD": (1.0003, 0.01), "USDC-USD": (0.9999, 0.0), "BTC-USD": (98000.0, -2.1), "ETH-USD": (3450.0, -3.0), "SOL-USD": (162.0, -4.2),
 }
 ETF = {"SPY": 735, "EEM": 58, "ILF": 27, "INDA": 52, "MCHI": 55, "VNM": 14, "ASEA": 18, "EWJ": 85, "VGK": 78, "EWT": 62,
@@ -58,7 +61,8 @@ FRED_MONTHLY = {"CPIAUCNS": (310.0, 0.003), "CPILFENS": (318.0, 0.0025), "PPIFID
                 "PCEPILFE": (125.0, 0.0025), "ICSA": (210000.0, 400.0), "RSAFS": (700000.0, 0.003), "INDPRO": (103.0, 0.001),
                 "A191RL1Q225SBEA": (2.0, 0.03), "UMCSENT": (62.0, 1.0), "HOUST": (1350.0, 6.0), "JTSJOL": (7200.0, 25.0),
                 "CP0000EZCCM086NEST": (120.0, 0.002), "CLVMNACSCAB1GQEA": (2900000.0, 0.001), "LRUNTTTTJPM156S": (2.6, 0.0),
-                "VALEXPTWM052N": (60000.0, 0.01)}
+                "VALEXPTWM052N": (60000.0, 0.01), "MORTGAGE30US": (6.2, 0.01), "M2SL": (22000.0, 0.003)}
+SPOT = {"XAU": 4090.0, "XAG": 51.8, "XPT": 1395.0, "XPD": 926.0}
 
 
 def bdays_back(end, n):
@@ -275,6 +279,14 @@ class H(BaseHTTPRequestHandler):
             if body is None:
                 return self._send(404, json.dumps({"chart": {"result": None, "error": {"description": "No data"}}}))
             return self._send(200, json.dumps(body))
+        if u.path.startswith(("/spot1/", "/spot2/")):  # 貴金屬現貨；MOCK_SPOT_DOWN=1 主來源壞、=2 兩個都壞、MOCK_SPOT_ODD=1 價格離譜
+            first, code, now = u.path.startswith("/spot1/"), u.path.split("/")[2], datetime.now(timezone.utc)
+            if os.environ.get("MOCK_SPOT_DOWN") == "2" or (first and os.environ.get("MOCK_SPOT_DOWN") == "1"):
+                return self._send(404, "{}")
+            px = SPOT[code] * (2 if os.environ.get("MOCK_SPOT_ODD") else 1)
+            if first:
+                return self._send(200, json.dumps({"price": px, "updatedAt": now.isoformat(timespec="seconds").replace("+00:00", "Z")}))
+            return self._send(200, json.dumps([{"spreadProfilePrices": [{"bid": px - 1, "ask": px + 1}], "ts": now.timestamp() * 1000}]))
         if u.path == "/twse":  # 三大法人買賣金額統計表（BFI82U 格式）；週末與 MOCK_LAST_DATE 之後沒有資料
             day = (q.get("dayDate") or [""])[0]
             try:
@@ -493,7 +505,7 @@ def food_fda_zip():
 
 def env_for(srv):
     base = "http://127.0.0.1:%d" % srv.server_address[1]
-    return {"ECO_URL_YAHOO": base + "/yahoo", "ECO_URL_FRED": base + "/fred", "ECO_URL_CALENDAR": base + "/cal/this",
+    return {"ECO_URL_SPOT_GOLDAPI": base + "/spot1", "ECO_URL_SPOT_SWISSQUOTE": base + "/spot2", "ECO_URL_YAHOO": base + "/yahoo", "ECO_URL_FRED": base + "/fred", "ECO_URL_CALENDAR": base + "/cal/this",
             "ECO_URL_CALENDAR_NEXT": base + "/cal/next", "ECO_URL_NDC_META": base + "/ndc/meta", "ECO_URL_NEWS": base + "/news", "ECO_URL_POLYMARKET": base + "/poly", "ECO_URL_AI": base + "/ai",
             "ECO_URL_FUND_TLIFE": base + "/fund/tlife", "ECO_URL_TWSE_INST": base + "/twse", "ECO_URL_ESUN_FX": base + "/esun", "ECO_URL_TAIFEX_FUT": base + "/taifex", "ECO_URL_FUND_NANSHAN": base + "/fund/nanshan", "ECO_URL_NAV_NANSHAN": base + "/nav/", "ECO_URL_NAV_TLIFE": base + "/nav/",
             "ECO_URL_ADDR_META": base + "/addr/meta",

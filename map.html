@@ -1356,7 +1356,7 @@ body.focus #area,body.focus #cross,body.focus #scenbar,body.focus .pcard .a .btn
   /* </lvr-core> */
 
   // ---------- 實價登錄（內政部；d_<ix>_<iy>.js、d_index.js；開了才載） ----------
-  const LVRZ = 15, LVRTXT = 17, LVR_MAX = 6000, LVR_YEARS = [1, 3, 5];
+  const LVRZ = 16, LVRTXT = 17, LVR_MAX = 6000, LVR_YEARS = [1, 3, 5];
   const hasLvr = () => !!(S.ix && S.ix.lvr && Array.isArray(S.ix.lvr.tiles) && S.ix.lvr.asof);
   const lvrTiles = new Map(), lvrP = new Map(), lvrIdxP = new Map();
   let lvrSet = null, lvrY = LVR_YEARS.includes(saved.lvrY) ? saved.lvrY : 3, lvrK = -1, lvrSeq = 0;   // lvrK：-1＝全部型態

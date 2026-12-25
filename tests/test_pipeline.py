@@ -34,7 +34,7 @@ class Base(unittest.TestCase):
         self._saved = dict(os.environ)
         os.environ.update(self.env)
         os.environ["ECO_BACKOFF"] = "0"
-        for k in ("MOCK_FAIL", "MOCK_YAHOO_DOWN", "MOCK_JUMP", "MOCK_NEWS_BIG", "MOCK_AI_FAIL", "ANTHROPIC_API_KEY", "MOCK_POLY_FAIL", "MOCK_ZQ_RATE", "MOCK_ESUN_DOWN", "MOCK_ESUN_BAD", "MOCK_BROKER_DOWN", "MOCK_ADDR_DOWN", "MOCK_WEATHER_DOWN", "MOCK_OVERPASS", "MOCK_FOOD_DOWN"):
+        for k in ("MOCK_FAIL", "MOCK_YAHOO_DOWN", "MOCK_JUMP", "MOCK_NEWS_BIG", "MOCK_AI_FAIL", "ANTHROPIC_API_KEY", "MOCK_POLY_FAIL", "MOCK_ZQ_RATE", "MOCK_ESUN_DOWN", "MOCK_ESUN_BAD", "MOCK_BROKER_DOWN", "MOCK_ADDR_DOWN", "MOCK_WEATHER_DOWN", "MOCK_OVERPASS", "MOCK_FOOD_DOWN", "MOCK_SPOT_DOWN", "MOCK_SPOT_ODD"):
             os.environ.pop(k, None)
 
     def tearDown(self):
@@ -54,9 +54,9 @@ class TestCrashDay(Base):
         self.assertEqual(self.go("--mode", "daily"), 0)
         ov = self.doc("overview")
         self.assertEqual(ov["mood"]["label"], "恐慌")
-        self.assertEqual([g["id"] for g in ov["groups"]], ["us", "ai", "asia", "twd", "twd_c", "fx", "rates", "risk", "cmd", "f_dev", "f_em", "f_theme", "f_bond", "f_mix", "f_cash"])
+        self.assertEqual([g["id"] for g in ov["groups"]], ["us", "ai", "asia", "metal", "fx", "cross", "fx_asia", "twd", "twd_c", "rates", "risk", "cmd", "agri", "f_dev", "f_em", "f_theme", "f_bond", "f_mix", "f_cash"])
         tiles = {t["id"]: t for g in ov["groups"] for t in g["tiles"]}
-        self.assertEqual(len(tiles), 90)
+        self.assertEqual(len(tiles), 113)  # 貴金屬現貨要累積 2 天才有方塊，第一次跑還沒有
         self.assertIn("silver", tiles)
         self.assertEqual([t["id"] for t in next(g for g in ov["groups"] if g["id"] == "rates")["tiles"]], ["us3m", "us2y", "us5y", "us10y", "us30y"])
         self.assertTrue(all(t.get("q") for t in tiles.values()))  # 每個方塊都能查新聞
@@ -64,7 +64,10 @@ class TestCrashDay(Base):
         self.assertIn("usdtwd", grp["twd"])
         self.assertTrue({"twd_eur", "twd_jpy", "twd_cny", "twd_aud", "twd_zar"} <= set(grp["twd"]))
         self.assertTrue({"vix", "vxn", "move", "skew", "ovx", "gvz", "hyoas"} <= set(grp["risk"]))
-        self.assertTrue({"audusd", "gbpusd", "usdcny", "usdzar"} <= set(grp["fx"]))
+        self.assertTrue({"audusd", "gbpusd", "eurusd", "usdjpy"} <= set(grp["fx"]))
+        self.assertTrue({"usdcny", "usdzar", "usdthb"} <= set(grp["fx_asia"]))
+        self.assertAlmostEqual(tiles["eurjpy"]["value"], 1.1231 * 157.9, places=2)
+        self.assertAlmostEqual(tiles["twd_gold_g"]["value"], 4100 * 32.876 / 31.1034768, places=1)
         self.assertAlmostEqual(tiles["twd_eur"]["value"], 1.1231 * 32.876, places=2)  # 歐元兌台幣＝EURUSD×USDTWD
         self.assertAlmostEqual(tiles["twd_jpy"]["value"], 32.876 / 157.9, places=4)  # 1 日圓，不乘 100
         self.assertAlmostEqual(tiles["twd_btc"]["value"], 98000.0 * 32.876, delta=1)  # 加密貨幣＝美元報價×USDTWD
@@ -86,8 +89,8 @@ class TestCrashDay(Base):
         daily = (self.tmp / "data" / "series" / "daily.csv").read_text(encoding="utf-8")
         self.assertGreater(daily.count("\nmu,"), 400)
         macro = {m["id"]: m for m in self.doc("macro")}
-        self.assertEqual(len(macro), 37)
-        self.assertEqual(sum(1 for m in macro.values() if m["country"] == "us"), 15)
+        self.assertEqual(len(macro), 41)
+        self.assertEqual(sum(1 for m in macro.values() if m["country"] == "us"), 19)
         self.assertIsNotNone(macro["us_cpi"]["next"])
         self.assertEqual(self.doc("lights")["products"][0]["id"], "twii")
         meta = self.doc("meta")
@@ -260,14 +263,14 @@ class TestMacroAndGroups(Base):
     def test_macro_fields(self):
         self.go("--mode", "daily")
         m = {x["id"]: x for x in self.doc("macro")}
-        self.assertEqual(len(m), 37)
+        self.assertEqual(len(m), 41)
         for x in m.values():
             if x.get("empty"):
                 continue
             self.assertIn(x["verdict"], ("好", "壞", "持平"))
             self.assertTrue(x["asof"] and x["rec"])
         us = [x for x in m.values() if x["country"] == "us"]
-        self.assertEqual(sorted(x["rec"] for x in us), list(range(1, 16)))
+        self.assertEqual(sorted(x["rec"] for x in us), list(range(1, 20)))
         self.assertTrue(m["us_claims"]["weekly"])
 
     def test_macro_countries(self):

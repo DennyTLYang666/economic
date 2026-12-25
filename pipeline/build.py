@@ -198,7 +198,7 @@ def build_highlights(T, events, macro=()):
         vx = T.get("vix")
         add("市場風險", "；".join(bits), "rates", "#trends/risk", bool(vx and (vx["value"] >= 25 or vx["chg"] >= 15)))
 
-    g, sv, b, w = T.get("xauusd"), T.get("silver"), T.get("brent"), T.get("wti")
+    g, sv, b, w = T.get("xau_spot") or T.get("xauusd"), T.get("xag_spot") or T.get("silver"), T.get("brent"), T.get("wti")  # 現貨優先，還沒累積到就用期貨
     if any(t and abs(t["chg"]) >= th for t, th in ((g, 2), (sv, 3), (b, 3), (w, 3))):
         s = "；".join("%s %s（%s）" % (t["short"], nv(t["value"], 2), sp(t["chg"])) for t in (g, sv, b, w) if t)
         if g and sv and sv["value"]:

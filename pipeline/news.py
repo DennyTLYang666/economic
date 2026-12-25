@@ -70,12 +70,15 @@ def refresh(cfg, themes, old, pause=0.2, groups=(), on_item=None):
     """回傳 (新聞文件, 錯誤清單)。old＝上次的文件（可為 None）。全部失敗才丟 SourceError。"""
     q = wanted(cfg, themes, groups)
     prev = (old or {}).get("items", {})
-    items, errors, ok = {}, [], 0
+    items, errors, ok, done = {}, [], 0, {}
     for n, (key, query) in enumerate(q.items(), 1):
         if on_item:
             on_item(n, key)
+        if query in done:  # 幾個標的共用同一組關鍵字（例如黃金現貨與期貨）：不重複抓
+            items[key] = done[query]
+            continue
         try:
-            got = fetch_query(query)
+            got = done[query] = fetch_query(query)
             items[key] = got
             ok += 1
         except (SourceError, ValueError) as e:

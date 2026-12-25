@@ -1,5 +1,5 @@
 {
- "_說明": "市場標的清單。id 是內部代號（不要隨意改，歷史資料用它對應）；yahoo 可寫多個候選，依序嘗試。kind：price＝看漲跌幅%，rate＝殖利率，看漲跌幅度 pp。market 決定休市判斷與時區。 q＝新聞搜尋關鍵字；from_fred＝這個標的沒有 Yahoo 報價，改用 FRED 序列；hidden 群組不顯示在概覽，只供基金頁使用。derived＝由兩個標的相減（或相除）算出的序列，可放進趨勢圖。",
+ "_說明": "市場標的清單。id 是內部代號（不要隨意改，歷史資料用它對應）；yahoo 可寫多個候選，依序嘗試。kind：price＝看漲跌幅%，rate＝殖利率，看漲跌幅度 pp。market 決定休市判斷與時區。 q＝新聞搜尋關鍵字；from_fred＝這個標的沒有 Yahoo 報價，改用 FRED 序列；hidden 群組不顯示在概覽，只供基金頁使用。derived＝由兩個標的相減（或相除）算出的序列，可放進趨勢圖。 spot／fut＝貴金屬現貨（pipeline/spot.py 抓，fut 是用來比對異常值的期貨）。",
  "groups": [
   {
    "id": "us",
@@ -14,16 +14,29 @@
    "name": "亞歐股市"
   },
   {
+   "id": "metal",
+   "name": "貴金屬（XAUUSD 等）",
+   "sort": "def"
+  },
+  {
+   "id": "fx",
+   "name": "主要貨幣對"
+  },
+  {
+   "id": "cross",
+   "name": "交叉盤（不含美元）"
+  },
+  {
+   "id": "fx_asia",
+   "name": "亞洲與新興貨幣（1 美元兌）"
+  },
+  {
    "id": "twd",
    "name": "新台幣匯率（每 1 單位外幣兌台幣）"
   },
   {
    "id": "twd_c",
    "name": "新台幣・加密貨幣（每 1 單位兌台幣；美元報價×美元兌台幣）"
-  },
-  {
-   "id": "fx",
-   "name": "國際匯率"
   },
   {
    "id": "rates",
@@ -36,7 +49,11 @@
   },
   {
    "id": "cmd",
-   "name": "商品"
+   "name": "能源與工業金屬"
+  },
+  {
+   "id": "agri",
+   "name": "農產品（期貨）"
   },
   {
    "id": "f_dev",
@@ -120,6 +137,19 @@
    "dec": 2,
    "market": "US",
    "q": "費城半導體指數"
+  },
+  {
+   "id": "rut",
+   "name": "羅素 2000（美國小型股）",
+   "short": "羅素2000",
+   "group": "us",
+   "yahoo": [
+    "^RUT"
+   ],
+   "kind": "price",
+   "dec": 2,
+   "market": "US",
+   "q": "羅素2000 美股"
   },
   {
    "id": "tsm",
@@ -278,6 +308,32 @@
    "q": "德國股市 DAX"
   },
   {
+   "id": "stoxx",
+   "name": "歐洲 STOXX 50",
+   "short": "歐洲50",
+   "group": "asia",
+   "yahoo": [
+    "^STOXX50E"
+   ],
+   "kind": "price",
+   "dec": 2,
+   "market": "DE",
+   "q": "歐股 收盤"
+  },
+  {
+   "id": "ftse",
+   "name": "英國富時 100",
+   "short": "富時",
+   "group": "asia",
+   "yahoo": [
+    "^FTSE"
+   ],
+   "kind": "price",
+   "dec": 2,
+   "market": "GB",
+   "q": "歐股 收盤"
+  },
+  {
    "id": "usdtwd",
    "name": "美元／新台幣",
    "short": "美元",
@@ -320,7 +376,7 @@
    "id": "usdkrw",
    "name": "美元／韓元",
    "short": "美元韓元",
-   "group": "fx",
+   "group": "fx_asia",
    "yahoo": [
     "KRW=X"
    ],
@@ -385,7 +441,7 @@
    "id": "usdcny",
    "name": "美元／人民幣",
    "short": "人民幣",
-   "group": "fx",
+   "group": "fx_asia",
    "yahoo": [
     "CNY=X"
    ],
@@ -398,7 +454,7 @@
    "id": "usdzar",
    "name": "美元／南非幣",
    "short": "南非幣",
-   "group": "fx",
+   "group": "fx_asia",
    "yahoo": [
     "ZAR=X"
    ],
@@ -437,7 +493,7 @@
    "id": "usdhkd",
    "name": "美元／港幣",
    "short": "港幣",
-   "group": "fx",
+   "group": "fx_asia",
    "yahoo": [
     "HKD=X"
    ],
@@ -450,7 +506,7 @@
    "id": "usdsgd",
    "name": "美元／新加坡幣",
    "short": "新加坡幣",
-   "group": "fx",
+   "group": "fx_asia",
    "yahoo": [
     "SGD=X"
    ],
@@ -458,6 +514,71 @@
    "dec": 4,
    "market": "FX",
    "q": "新加坡幣 匯率"
+  },
+  {
+   "id": "usdthb",
+   "name": "美元／泰銖",
+   "short": "泰銖",
+   "group": "fx_asia",
+   "yahoo": [
+    "THB=X"
+   ],
+   "kind": "price",
+   "dec": 3,
+   "market": "FX",
+   "q": "東南亞 貨幣 匯率"
+  },
+  {
+   "id": "usdvnd",
+   "name": "美元／越南盾",
+   "short": "越南盾",
+   "group": "fx_asia",
+   "yahoo": [
+    "VND=X"
+   ],
+   "kind": "price",
+   "dec": 0,
+   "market": "FX",
+   "q": "東南亞 貨幣 匯率"
+  },
+  {
+   "id": "usdidr",
+   "name": "美元／印尼盾",
+   "short": "印尼盾",
+   "group": "fx_asia",
+   "yahoo": [
+    "IDR=X"
+   ],
+   "kind": "price",
+   "dec": 0,
+   "market": "FX",
+   "q": "東南亞 貨幣 匯率"
+  },
+  {
+   "id": "usdmyr",
+   "name": "美元／馬來西亞令吉",
+   "short": "馬幣",
+   "group": "fx_asia",
+   "yahoo": [
+    "MYR=X"
+   ],
+   "kind": "price",
+   "dec": 4,
+   "market": "FX",
+   "q": "東南亞 貨幣 匯率"
+  },
+  {
+   "id": "usdinr",
+   "name": "美元／印度盧比",
+   "short": "盧比",
+   "group": "fx_asia",
+   "yahoo": [
+    "INR=X"
+   ],
+   "kind": "price",
+   "dec": 3,
+   "market": "FX",
+   "q": "東南亞 貨幣 匯率"
   },
   {
    "id": "us3m",
@@ -627,32 +748,104 @@
    "q": "高收益債 信用利差"
   },
   {
-   "id": "xauusd",
-   "name": "黃金（美元／盎司）",
+   "id": "xau_spot",
+   "name": "黃金現貨 XAUUSD（美元／盎司）",
    "short": "黃金",
-   "group": "cmd",
+   "group": "metal",
+   "spot": "XAU",
+   "fut": "xauusd",
+   "kind": "price",
+   "dec": 2,
+   "market": "CMD",
+   "q": "黃金 價格"
+  },
+  {
+   "id": "xag_spot",
+   "name": "白銀現貨 XAGUSD（美元／盎司）",
+   "short": "白銀",
+   "group": "metal",
+   "spot": "XAG",
+   "fut": "silver",
+   "kind": "price",
+   "dec": 3,
+   "market": "CMD",
+   "q": "白銀 價格"
+  },
+  {
+   "id": "xpt_spot",
+   "name": "白金現貨 XPTUSD（美元／盎司）",
+   "short": "白金",
+   "group": "metal",
+   "spot": "XPT",
+   "fut": "platinum",
+   "kind": "price",
+   "dec": 2,
+   "market": "CMD",
+   "q": "白金 鈀金 價格"
+  },
+  {
+   "id": "xpd_spot",
+   "name": "鈀金現貨 XPDUSD（美元／盎司）",
+   "short": "鈀金",
+   "group": "metal",
+   "spot": "XPD",
+   "fut": "palladium",
+   "kind": "price",
+   "dec": 2,
+   "market": "CMD",
+   "q": "白金 鈀金 價格"
+  },
+  {
+   "id": "xauusd",
+   "name": "黃金期貨（COMEX，美元／盎司）",
+   "short": "黃金期貨",
+   "group": "metal",
    "yahoo": [
-    "XAUUSD=X",
     "GC=F"
    ],
    "kind": "price",
    "dec": 2,
    "market": "CMD",
-   "q": "黃金 金價"
+   "q": "黃金 價格"
   },
   {
    "id": "silver",
-   "name": "白銀（美元／盎司）",
-   "short": "白銀",
-   "group": "cmd",
+   "name": "白銀期貨（COMEX，美元／盎司）",
+   "short": "白銀期貨",
+   "group": "metal",
    "yahoo": [
-    "XAGUSD=X",
     "SI=F"
    ],
    "kind": "price",
    "dec": 2,
    "market": "CMD",
-   "q": "白銀 銀價"
+   "q": "白銀 價格"
+  },
+  {
+   "id": "platinum",
+   "name": "白金期貨（NYMEX，美元／盎司）",
+   "short": "白金期貨",
+   "group": "metal",
+   "yahoo": [
+    "PL=F"
+   ],
+   "kind": "price",
+   "dec": 2,
+   "market": "CMD",
+   "q": "白金 鈀金 價格"
+  },
+  {
+   "id": "palladium",
+   "name": "鈀金期貨（NYMEX，美元／盎司）",
+   "short": "鈀金期貨",
+   "group": "metal",
+   "yahoo": [
+    "PA=F"
+   ],
+   "kind": "price",
+   "dec": 2,
+   "market": "CMD",
+   "q": "白金 鈀金 價格"
   },
   {
    "id": "brent",
@@ -679,6 +872,71 @@
    "dec": 2,
    "market": "CMD",
    "q": "WTI原油 油價"
+  },
+  {
+   "id": "natgas",
+   "name": "天然氣（美元／百萬英熱）",
+   "short": "天然氣",
+   "group": "cmd",
+   "yahoo": [
+    "NG=F"
+   ],
+   "kind": "price",
+   "dec": 3,
+   "market": "CMD",
+   "q": "天然氣 價格"
+  },
+  {
+   "id": "copper",
+   "name": "銅（美元／磅）",
+   "short": "銅",
+   "group": "cmd",
+   "yahoo": [
+    "HG=F"
+   ],
+   "kind": "price",
+   "dec": 3,
+   "market": "CMD",
+   "q": "國際 銅價"
+  },
+  {
+   "id": "corn",
+   "name": "玉米（美分／蒲式耳）",
+   "short": "玉米",
+   "group": "agri",
+   "yahoo": [
+    "ZC=F"
+   ],
+   "kind": "price",
+   "dec": 2,
+   "market": "CMD",
+   "q": "玉米 黃豆 小麥 期貨"
+  },
+  {
+   "id": "soybean",
+   "name": "黃豆（美分／蒲式耳）",
+   "short": "黃豆",
+   "group": "agri",
+   "yahoo": [
+    "ZS=F"
+   ],
+   "kind": "price",
+   "dec": 2,
+   "market": "CMD",
+   "q": "玉米 黃豆 小麥 期貨"
+  },
+  {
+   "id": "wheat",
+   "name": "小麥（美分／蒲式耳）",
+   "short": "小麥",
+   "group": "agri",
+   "yahoo": [
+    "ZW=F"
+   ],
+   "kind": "price",
+   "dec": 2,
+   "market": "CMD",
+   "q": "玉米 黃豆 小麥 期貨"
   },
   {
    "id": "spy",
@@ -1203,6 +1461,14 @@
   {
    "id": "VALEXPTWM052N",
    "name": "台灣出口值（百萬美元）"
+  },
+  {
+   "id": "MORTGAGE30US",
+   "name": "美國 30 年房貸利率（週）"
+  },
+  {
+   "id": "M2SL",
+   "name": "美國 M2 貨幣供給（十億美元）"
   }
  ],
  "lights": [
@@ -1245,6 +1511,20 @@
    ]
   },
   {
+   "id": "us_idx",
+   "cat": "stocks",
+   "title": "美股主要指數",
+   "note": "起點設為 100",
+   "mode": "index",
+   "series": [
+    "dji",
+    "spx",
+    "ixic",
+    "sox",
+    "rut"
+   ]
+  },
+  {
    "id": "ai_chain",
    "cat": "stocks",
    "title": "AI 供應鏈",
@@ -1271,6 +1551,51 @@
     "hsi",
     "sse",
     "sensex"
+   ]
+  },
+  {
+   "id": "eu_idx",
+   "cat": "stocks",
+   "title": "歐洲股市",
+   "note": "起點設為 100",
+   "mode": "index",
+   "series": [
+    "dax",
+    "stoxx",
+    "ftse"
+   ]
+  },
+  {
+   "id": "gold",
+   "cat": "fx",
+   "title": "黃金（COMEX 期貨）",
+   "note": "單位：美元／盎司；和現貨 XAUUSD 有小幅價差，走勢幾乎一致",
+   "mode": "level",
+   "series": [
+    "xauusd"
+   ]
+  },
+  {
+   "id": "metals",
+   "cat": "fx",
+   "title": "貴金屬比較",
+   "note": "起點設為 100；期貨價",
+   "mode": "index",
+   "series": [
+    "xauusd",
+    "silver",
+    "platinum",
+    "palladium"
+   ]
+  },
+  {
+   "id": "gs_ratio",
+   "cat": "fx",
+   "title": "金銀比",
+   "note": "黃金價格 ÷ 白銀價格，數字越高代表白銀相對越便宜",
+   "mode": "level",
+   "series": [
+    "gs_ratio"
    ]
   },
   {
@@ -1352,6 +1677,35 @@
     "usdchf",
     "usdhkd",
     "usdsgd"
+   ]
+  },
+  {
+   "id": "fx_cross",
+   "cat": "fx",
+   "title": "交叉盤",
+   "note": "起點設為 100；上升＝前面的貨幣走強",
+   "mode": "index",
+   "series": [
+    "eurjpy",
+    "gbpjpy",
+    "audjpy",
+    "chfjpy",
+    "eurgbp",
+    "eurchf"
+   ]
+  },
+  {
+   "id": "fx_sea",
+   "cat": "fx",
+   "title": "美元兌東南亞與印度貨幣",
+   "note": "起點設為 100；上升＝美元走強",
+   "mode": "index",
+   "series": [
+    "usdthb",
+    "usdvnd",
+    "usdidr",
+    "usdmyr",
+    "usdinr"
    ]
   },
   {
@@ -1443,24 +1797,26 @@
   {
    "id": "cmd",
    "cat": "cmd",
-   "title": "貴金屬與原油",
+   "title": "能源與銅",
    "note": "起點設為 100",
    "mode": "index",
    "series": [
-    "xauusd",
-    "silver",
     "brent",
-    "wti"
+    "wti",
+    "natgas",
+    "copper"
    ]
   },
   {
-   "id": "gs_ratio",
+   "id": "agri",
    "cat": "cmd",
-   "title": "金銀比",
-   "note": "黃金價格 ÷ 白銀價格，數字越高代表白銀相對越便宜",
-   "mode": "level",
+   "title": "農產品",
+   "note": "起點設為 100",
+   "mode": "index",
    "series": [
-    "gs_ratio"
+    "corn",
+    "soybean",
+    "wheat"
    ]
   }
  ],
@@ -1485,7 +1841,110 @@
    "short": "金銀比",
    "a": "xauusd",
    "b": "silver",
-   "op": "div"
+   "op": "div",
+   "group": "metal",
+   "kind": "price",
+   "dec": 1,
+   "market": "CMD",
+   "q": "白銀 價格"
+  },
+  {
+   "id": "twd_gold_g",
+   "name": "黃金（新台幣／公克，由期貨價換算）",
+   "short": "黃金台幣/克",
+   "a": "xauusd",
+   "b": "usdtwd",
+   "op": "mul",
+   "scale": 0.0321507466,
+   "group": "metal",
+   "kind": "price",
+   "dec": 0,
+   "market": "CMD",
+   "q": "黃金 價格"
+  },
+  {
+   "id": "eurjpy",
+   "name": "歐元／日圓",
+   "short": "歐元日圓",
+   "a": "eurusd",
+   "b": "usdjpy",
+   "op": "mul",
+   "scale": 1,
+   "group": "cross",
+   "kind": "price",
+   "dec": 3,
+   "market": "FX",
+   "q": "日圓 匯率 國際匯市"
+  },
+  {
+   "id": "gbpjpy",
+   "name": "英鎊／日圓",
+   "short": "英鎊日圓",
+   "a": "gbpusd",
+   "b": "usdjpy",
+   "op": "mul",
+   "scale": 1,
+   "group": "cross",
+   "kind": "price",
+   "dec": 3,
+   "market": "FX",
+   "q": "日圓 匯率 國際匯市"
+  },
+  {
+   "id": "audjpy",
+   "name": "澳幣／日圓",
+   "short": "澳幣日圓",
+   "a": "audusd",
+   "b": "usdjpy",
+   "op": "mul",
+   "scale": 1,
+   "group": "cross",
+   "kind": "price",
+   "dec": 3,
+   "market": "FX",
+   "q": "日圓 匯率 國際匯市"
+  },
+  {
+   "id": "chfjpy",
+   "name": "瑞郎／日圓",
+   "short": "瑞郎日圓",
+   "a": "usdjpy",
+   "b": "usdchf",
+   "op": "div",
+   "scale": 1,
+   "group": "cross",
+   "kind": "price",
+   "dec": 3,
+   "market": "FX",
+   "q": "日圓 匯率 國際匯市"
+  },
+  {
+   "id": "eurgbp",
+   "name": "歐元／英鎊",
+   "short": "歐元英鎊",
+   "a": "eurusd",
+   "b": "gbpusd",
+   "op": "div",
+   "scale": 1,
+   "group": "cross",
+   "kind": "price",
+   "dec": 4,
+   "market": "FX",
+   "q": "歐元 匯率 國際匯市"
+  },
+  {
+   "id": "eurchf",
+   "name": "歐元／瑞郎",
+   "short": "歐元瑞郎",
+   "a": "eurusd",
+   "b": "usdchf",
+   "op": "mul",
+   "scale": 1,
+   "group": "cross",
+   "kind": "price",
+   "dec": 4,
+   "market": "FX",
+   "q": "歐元 匯率 國際匯市"
   },
   {
    "id": "twd_eur",

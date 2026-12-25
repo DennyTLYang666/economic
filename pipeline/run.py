@@ -16,7 +16,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import bankfx, brokers, build, chips, events, fetch, fnp, food, funds, navhist, news, newsfeed, outlook, parking, poi, ratesprob, stockta, weather
+from . import bankfx, brokers, build, chips, events, fetch, fnp, food, funds, navhist, news, newsfeed, outlook, parking, poi, ratesprob, spot, stockta, weather
 from .common import ROOT, TZ, SourceError, atomic_write, load_series, merge_bars, save_series, write_pair
 
 MIN_OK_RATIO = 0.5  # 報價成功的標的低於這個比例，視為整體失敗，不更新網站
@@ -142,7 +142,7 @@ def main(argv=None):
     kcfg = parking.load_cfg(read_json(root / "config" / "parking.json"))
     plan_park = (not args.offline and args.food != "no" and kcfg["enabled"] is not False and bool(pcfg["regions"])
                  and (args.food == "yes" or (args.mode == "daily" and parking.due(kcfg, root, now))))
-    prog = Progress(2 + (0 if args.offline else 6) + (1 if full else 0) + 3 * int(plan_funds) + 2 * int(plan_news) + int(plan_brokers) + int(plan_weather) + int(plan_fnp)
+    prog = Progress(2 + (0 if args.offline else 7) + (1 if full else 0) + 3 * int(plan_funds) + 2 * int(plan_news) + int(plan_brokers) + int(plan_weather) + int(plan_fnp)
                     + int(plan_poi) + int(plan_food) + int(plan_park))
     status, problems = {}, []
     src = {"yahoo": {"ok": 0, "fail": 0, "errors": []}, "fred": {"ok": 0, "fail": 0, "errors": []},
@@ -187,6 +187,9 @@ def main(argv=None):
             for m in src["yahoo"]["errors"][:8]:
                 log("  - " + m)
             return 1
+
+        prog.stage("貴金屬現貨（XAUUSD 等）")
+        problems += spot.update([s for s in cfg["symbols"] if s.get("spot")], daily, status, now, TZ, pause=args.pause)
 
         everything = args.mode == "daily" or not fred
         todo = [f for f in cfg["fred"] if everything or f["id"] in from_fred.values()]  # 盤中快照只更新「當成報價用」的序列
