@@ -63,6 +63,22 @@ class Weather(unittest.TestCase):
         day = weather.build(CFG, [fake()], NOW)["locations"][0]["days"][0]
         self.assertIsNone(day["uv"])  # 來源沒給的欄位是 None，不是 0
 
+    def test_air(self):
+        self.assertEqual([weather.pm25_level(v) for v in (0, 12.4, 12.5, 30.4, 30.5, 50.4, 50.5, 125.4, 125.5, 225.4, 225.5, None)],
+                         ["良好", "良好", "普通", "普通", "敏感族群不健康", "敏感族群不健康", "不健康", "不健康", "非常不健康", "非常不健康", "危害", None])
+        u = weather.air_url(dict(CFG, past_days=1))
+        self.assertIn("hourly=pm2_5,pm10", u)
+        self.assertIn("&past_days=1", u)
+        hours = fake()["hourly"]["time"]
+        d = weather.build(CFG, [fake()], NOW)
+        weather.add_air(d, [{"hourly": {"time": hours, "pm2_5": [10.0] * 12 + [20.0] * 12 + [40.0] * 17 + [None] * 7, "pm10": [30.0] * 48}}])
+        day0, day1 = d["locations"][0]["days"]
+        self.assertEqual((day0["pm25"], day0["pm25_level"], day0["pm10"]), (15.0, "普通", 30.0))
+        self.assertEqual((day1["pm25"], day1["pm25_level"], day1["pm10"]), (None, None, 30.0))  # 只有 17 小時，不算日平均
+        for bad in ([], [{"hourly": {}}]):
+            with self.assertRaises(SourceError):
+                weather.add_air(d, bad)
+
     def test_errors(self):
         with self.assertRaises(SourceError):
             weather.build(CFG, [fake(), fake()], NOW)
@@ -86,10 +102,26 @@ class Pipeline(Base):
         self.assertEqual((day["text"], day["am_pop"], day["pm_pop"]), ("小雨", 33, 51))
         self.assertEqual((day["feel_max"], day["uv"], day["uv_level"], day["rain_h"], day["gust_max"], day["wind_dir"], day["sun_h"], day["rh"]),
                          (21.5, 6.4, "高量", 5, 40, "東北東", 5.0, 85))  # 小時 h 的機率＝h×3：上午到 11 時、下午到 17 時
+        self.assertEqual((day["pm25"], day["pm25_level"], day["pm10"]), (35.0, "敏感族群不健康", 60.0))
+        self.assertIsNone(d["locations"][0]["days"][-1]["pm25"])  # 預報不到的日子是 None
         js = (self.tmp / "data" / "site" / "weather.js").read_text(encoding="utf-8")
         self.assertTrue(js.startswith('window.ECO_JSONP&&window.ECO_JSONP("data/site/weather.json",'))
         w = self.doc("meta")["sources"]["weather"]
         self.assertEqual((w["ok"], w["locations"], w["days"]), (True, 13, 7))
+
+    def test_air_down_keeps_weather(self):
+        """空氣品質抓不到：天氣照常更新，meta 記原因"""
+        os.environ["MOCK_AIR_DOWN"] = "1"
+        try:
+            self.go("--mode", "snapshot", "--news", "no", "--funds", "no", "--brokers", "no")
+        finally:
+            del os.environ["MOCK_AIR_DOWN"]
+        d, meta = self.doc("weather"), self.doc("meta")
+        self.assertEqual(d["locations"][0]["days"][0]["text"], "小雨")
+        self.assertNotIn("pm25", d["locations"][0]["days"][0])
+        self.assertTrue(meta["sources"]["weather"]["ok"])
+        self.assertFalse(meta["sources"]["weather"]["air"]["ok"])
+        self.assertTrue(any(p.startswith("空氣品質：") for p in meta["problems"]))
 
     def test_down_keeps_old(self):
         self.go("--mode", "snapshot", "--news", "no", "--funds", "no", "--brokers", "no")

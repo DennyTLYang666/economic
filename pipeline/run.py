@@ -127,7 +127,7 @@ def main(argv=None):
         args.brokers == "yes" or (args.mode == "daily" and (stale(old_b, timedelta(days=brokers.REFRESH_DAYS), now)
                                                             or "geo" not in old_b)))  # 舊版檔案（還沒有分處所座標）視同過期
     wcfg = weather.load_cfg(read_json(root / "config" / "weather.json"))
-    plan_weather = not args.offline and wcfg.get("enabled") is not False and bool(wcfg["locations"])  # 每次都抓（只有 1 個請求）
+    plan_weather = not args.offline and wcfg.get("enabled") is not False and bool(wcfg["locations"])  # 每次都抓（天氣、空氣品質各 1 個請求）
     old_w = read_json(out / "weather.json")
     fnp_cfg = fnp.load_cfg(read_json(root / "config" / "fnp.json"))
     old_g = read_json(out / "fnp.json")
@@ -400,7 +400,9 @@ def main(argv=None):
         try:
             wdoc = weather.refresh(wcfg, now)
             docs["weather"] = wdoc
-            src["weather"].update(ok=True, updated=wdoc["updated"], locations=len(wdoc["locations"]), days=len(wdoc["locations"][0]["days"]))
+            src["weather"].update(ok=True, updated=wdoc["updated"], locations=len(wdoc["locations"]), days=len(wdoc["locations"][0]["days"]), air=wdoc["air"])
+            if not wdoc["air"]["ok"]:
+                problems.append("空氣品質：" + wdoc["air"]["error"])
         except (SourceError, ValueError, KeyError, TypeError) as e:
             src["weather"].update(ok=False, error=str(e)[:200])
             problems.append("天氣預報：" + str(e)[:160])

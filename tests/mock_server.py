@@ -353,6 +353,15 @@ class H(BaseHTTPRequestHandler):
                              "sunshine_duration": [18000.0] * days, "relative_humidity_2m_mean": [85] * days},
                    "hourly": {"time": ["%sT%02d:00" % (d, h) for d in dates for h in range(24)], "precipitation_probability": [h * 3 for d in dates for h in range(24)]}}
             return self._send(200, json.dumps([one] * n if n > 1 else one))
+        if u.path == "/air":  # 空氣品質（Open-Meteo 格式，假資料）：最後一天只有 9 小時；MOCK_AIR_DOWN=1 回 500
+            if os.environ.get("MOCK_AIR_DOWN"):
+                return self._send(500, b"down", "text/plain")
+            n = len((q.get("latitude") or [""])[0].split(","))
+            days = int((q.get("forecast_days") or ["7"])[0])
+            hrs = ["2026-12-%02dT%02d:00" % (13 + i, h) for i in range(days) for h in range(24)]
+            val = lambda v: [v if i < len(hrs) - 15 else None for i in range(len(hrs))]
+            one = {"hourly": {"time": hrs, "pm2_5": val(35.0), "pm10": val(60.0)}}
+            return self._send(200, json.dumps([one] * n if n > 1 else one))
         if u.path.startswith("/broker/"):  # 不動產經紀業名冊（假資料，全部虛構）；MOCK_BROKER_DOWN=1 回 500
             if os.environ.get("MOCK_BROKER_DOWN"):
                 return self._send(500, b"down", "text/plain")
@@ -524,7 +533,7 @@ def env_for(srv):
             "ECO_URL_FUND_TLIFE": base + "/fund/tlife", "ECO_URL_TWSE_INST": base + "/twse", "ECO_URL_ESUN_FX": base + "/esun", "ECO_URL_TAIFEX_FUT": base + "/taifex", "ECO_URL_FUND_NANSHAN": base + "/fund/nanshan", "ECO_URL_NAV_NANSHAN": base + "/nav/", "ECO_URL_NAV_TLIFE": base + "/nav/",
             "ECO_URL_ADDR_META": base + "/addr/meta",
             "ECO_URL_BROKER_TY": base + "/broker/ty", "ECO_URL_BROKER_MOI": base + "/broker/moi", "ECO_URL_BROKER_BRANCH": base + "/broker/branch",
-            "ECO_URL_WEATHER": base + "/weather", "ECO_URL_FNP_SALE": base + "/fnp/FNP_SALE", "ECO_URL_FNP_PLAN": base + "/fnp/FNP_PLAN",
+            "ECO_URL_WEATHER": base + "/weather", "ECO_URL_AIR": base + "/air", "ECO_URL_FNP_SALE": base + "/fnp/FNP_SALE", "ECO_URL_FNP_PLAN": base + "/fnp/FNP_PLAN",
             "ECO_URL_FNP_LEFT": base + "/fnp/FNP_LEFT", "ECO_URL_OVERPASS": base + "/overpass", "ECO_POI_INTERVAL": "0",
             "ECO_URL_FOOD_TOUR": base + "/food/tour", "ECO_URL_FOOD_FDA": base + "/food/fda", "ECO_URL_PARKING_TY": base + "/parking"}
 

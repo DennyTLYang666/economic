@@ -37,6 +37,7 @@ URLS = {
     "ADDR_META": "https://data.gov.tw/api/v2/rest/dataset/157689",  # 桃園市門牌位置坐標（每月一期，下載網址每期不同）
     "BROKER_BRANCH": "https://opdadm.moi.gov.tw/api/v1/no-auth/resource/api/dataset/FB2CD39C-E39B-4CB8-92FF-FAACDD6F8FD0/resource/91823D5D-6686-4DFB-AC35-97776C3D279B/download",
     "WEATHER": "https://api.open-meteo.com/v1/forecast",
+    "AIR": "https://air-quality-api.open-meteo.com/v1/air-quality",  # 空氣品質 PM2.5／PM10（CAMS 模式；見 pipeline/weather.py）
     "FOOD_TOUR": "https://media.taiwan.net.tw/XMLReleaseAll_public/v2.0/Zh_tw/Restaurant-json.zip",  # 觀光資訊資料庫 餐飲（data.gov.tw 7779；見 pipeline/food.py）
     "FOOD_FDA": "https://data.fda.gov.tw/data/opendata/export/97/csv",  # 食品業者登錄資料集（data.gov.tw 8938，ZIP 內 CSV，約 17 MB）  # 天氣預報（給 CRM；見 pipeline/weather.py）
     # 國有財產署 標售／預告標售／未標脫（給 CRM 案源；見 pipeline/fnp.py）
