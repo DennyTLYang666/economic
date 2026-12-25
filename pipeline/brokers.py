@@ -107,8 +107,9 @@ def repair(brokers, branches, fix=None):
     """補名冊缺字與電話開頭的 0（就地改）。只改對得上統一編號、而且只差缺字的名稱"""
     fix = fix or json.loads(NAMES.read_text(encoding="utf-8"))
     for x in brokers + branches:
-        key, good = "name" if "name" in x else "hq", fix["names"].get(x.get("ubn") or "")
+        key = "name" if "name" in x else "hq"
         bad = x[key]
+        good = fix["names"].get(x.get("ubn") or "") or fix.get("no_ubn", {}).get(bad)
         if good and _match(bad, good):
             x[key] = good
             if x.get("store"):
