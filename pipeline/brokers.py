@@ -8,6 +8,7 @@
   157689 桃園市門牌位置坐標資料：分處所只有地址，用門牌比對補座標（見 pipeline/addrgeo.py；失敗只是沒座標，不影響名冊）
 
 名冊把罕用字存成「?」（喆禮 → ?禮），有的電話掉了開頭的 0：repair() 修好再輸出，對照表在 config/broker_names.json。
+內政部備查在桃園、市府名冊卻沒列的業者（多半是新許可）另放 permitted：有許可不等於已開業，沒有電話與登錄號碼。
 只輸出公司層級的公開營業資料；負責人姓名不輸出。
 名冊一個月才變動幾筆，日更時超過 REFRESH_DAYS 天才重抓；抓不到就保留上一版（加值資料，不讓整體失敗）。
 """
@@ -26,6 +27,7 @@ from .common import SourceError, http_get, url
 REFRESH_DAYS = 7
 NAMES = Path(__file__).resolve().parent.parent / "config" / "broker_names.json"
 CITY = "桃園市"
+PERMIT_ONLY = "內政部備查有許可（市府執業名冊未列）"
 MIN_BROKERS = 300  # 桃園約 1,100 家；少於這個數字視為來源異常，不更新
 LICENSE = "政府資料開放授權條款-第1版"
 DATASETS = (
@@ -67,6 +69,12 @@ def brand_of(franchise, name):
 def _s(v):
     v = re.sub(r"\s+", " ", (v or "")).strip()
     return v or None
+
+
+def _area(addr):
+    """地址開頭的（縣市, 行政區）；看不出來回 None"""
+    m = re.match(r"\s*([^\d\s]{2}[市縣])([^\d\s]{1,3}?[區鄉鎮市])?", (addr or "").replace("台", "臺"))
+    return (m.group(1), m.group(2)) if m else (None, None)
 
 
 def _items(broke, sell):
@@ -125,8 +133,33 @@ def repair(brokers, branches, fix=None):
             x["phone"] = "0" + x["phone"]
 
 
+def permitted_only(moi_rows, brokers):
+    """內政部備查在桃園、市府名冊沒有的業者。same_addr：同地址的名冊業者（可能是改名或接手，不自動合併）"""
+    names, ubns, at, out = {b["name"] for b in brokers}, {b["ubn"] for b in brokers if b["ubn"]}, {}, []
+    flat = lambda s: re.sub(r"[\s()（）]", "", (s or "").replace("台", "臺"))   # noqa: E731
+    for b in brokers:
+        if b["address"]:
+            at.setdefault(flat(b["address"]), []).append(b["name"])
+    for r in moi_rows:
+        addr, name = _s(r.get("location")), _s(r.get("Name_of_Broking_Agency"))
+        if not name or not (addr or "").startswith(CITY[:2]):
+            continue
+        brand, kind, franchisor = brand_of(r.get("Franchising_Name_of_franchising_company"), name)
+        x = {"name": name, "ubn": _s(r.get("BusinessAdministrationNumber")), "address": addr, "city": CITY, "district": _area(addr)[1],
+             "org_type": _s(r.get("organizational_type")), "reg_state": PERMIT_ONLY,
+             "biz_items": _items(r.get("businessitems_real_estate_broking"), r.get("businessitems_rea1_estate_selling")),
+             "brand": brand, "kind": kind, "franchisor": franchisor}
+        repair([x], [])
+        if x["name"] in names or (x["ubn"] and x["ubn"] in ubns):
+            continue
+        names.add(x["name"])
+        x["same_addr"] = at.get(flat(x["address"]), [])
+        out.append(x)
+    return sorted(out, key=lambda b: (b["district"] or "", b["name"]))
+
+
 def geocode_branches(branches, raw):
-    """分處所補座標；回傳 geo 狀態（寫進 doc["geo"]）"""
+    """分處所（與只有備查的業者）補座標；回傳 geo 狀態（寫進 doc["geo"]）"""
     geo = {"source": {"id": addrgeo.DATASET, "name": addrgeo.NAME, "url": "https://data.gov.tw/dataset/" + addrgeo.DATASET,
                       "version": raw.get("ADDR_VER")}, "ok": None, "error": raw.get("ADDR_ERR")}
     hits = {}
@@ -148,6 +181,9 @@ def geocode_branches(branches, raw):
 def build(raw, now):
     moi = {r["Name_of_Broking_Agency"].strip(): r for r in raw["BROKER_MOI"] if (r.get("Name_of_Broking_Agency") or "").strip()}
     local = {k: r for k, r in moi.items() if (r.get("location") or "").startswith("桃園")}
+    seen = Counter((r.get("Name_of_Broking_Agency") or "").strip() for r in raw["BROKER_MOI"])
+    # 公司名全國不重複，登記在外縣市也是同一家；商號（企業社…）會同名，只認桃園的
+    local.update({k: r for k, r in moi.items() if k not in local and k.endswith("公司") and seen[k] == 1})
     brokers = []
     for r in raw["BROKER_TY"]:
         name = _s(r.get("經紀業名稱"))
@@ -179,17 +215,19 @@ def build(raw, now):
         n = moi.get(hq, {})
         brand, kind, franchisor = brand_of(n.get("Franchising_Name_of_franchising_company"), hq)
         branches.append({"hq": hq, "store": _s(r.get("Name_of_Branches")), "address": _s(r.get("Location")), "hq_address": _s(n.get("location")),
+                         "hq_city": _area(n.get("location"))[0], "hq_district": _area(n.get("location"))[1],
                          "ubn": _s(n.get("BusinessAdministrationNumber")), "org_type": _s(n.get("organizational_type")),
                          "biz_items": _items(n.get("businessitems_real_estate_broking"), n.get("businessitems_rea1_estate_selling")),
                          "brand": brand, "kind": kind, "franchisor": franchisor})
     repair(brokers, branches)
-    geo = geocode_branches(branches, raw)
+    permitted = permitted_only(raw["BROKER_MOI"], brokers)
+    geo = geocode_branches(branches + permitted, raw)
     brokers.sort(key=lambda b: (b["district"] or "", b["name"]))
     branches.sort(key=lambda b: (b["hq"], b["store"] or "", b["address"] or ""))
     return {"updated": now.isoformat(timespec="seconds"), "city": CITY, "license": LICENSE,
             "sources": [{"id": i, "name": nm, "url": "https://data.gov.tw/dataset/" + i, "rows": len(raw[k])} for k, i, nm in DATASETS],
-            "counts": {"brokers": len(brokers), "branches": len(branches), "with_brand": sum(1 for b in brokers + branches if b["brand"]),
+            "counts": {"brokers": len(brokers), "branches": len(branches), "permitted": len(permitted), "with_brand": sum(1 for b in brokers + branches if b["brand"]),
                        "with_coords": sum(1 for b in brokers if b["lat"] is not None),
                        "branches_with_coords": sum(1 for b in branches if b["lat"] is not None)},
             "geo": geo,
-            "brokers": brokers, "branches": branches}
+            "brokers": brokers, "branches": branches, "permitted": permitted}

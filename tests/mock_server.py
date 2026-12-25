@@ -474,6 +474,9 @@ def broker_csv(kind, n=320):
                     "businessitems_real_estate_broking", "businessitems_rea1_estate_selling"])
         w.writerow(["測試000不動產有限公司", "桃園市桃園區測試路0號", "公司", "00000000", "住商實業股份有限公司(住商不動產)", "Y", "N"])
         w.writerow(["信義房屋股份有限公司", "臺北市信義區測試路1號", "公司", "11111111", "", "Y", "N"])
+        w.writerow(["測試002不動產有限公司", "新北市鶯歌區測試路9號", "公司", "22222222", "", "Y", "N"])   # 登記在外縣市，同一家
+        w.writerow(["只有備查廣告有限公司", "桃園市中壢區測試路10號", "公司", "33333333", "", "N", "Y"])
+        w.writerow(["改名後不動產有限公司", "桃園市桃園區測試路5號", "公司", "44444444", "", "Y", "N"])     # 和名冊第 5 家同地址
     else:
         w = _csv.writer(buf)
         w.writerow(["Name_of_Broking_Agency", "City_of_Location", "CountyCode_Location", "Name_of_Branches", "Date_of_ Establishment", "Location", "Create_Year_And_Month"])

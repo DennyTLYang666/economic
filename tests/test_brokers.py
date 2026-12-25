@@ -36,6 +36,17 @@ class Unit(unittest.TestCase):
         self.assertTrue(all("負責人" not in json.dumps(x, ensure_ascii=False) for x in d["brokers"]))
         self.assertEqual([s["id"] for s in d["sources"]], ["26477", "25114", "127644"])
 
+    def test_permitted_only(self):
+        d = brokers.build(raw(), NOW)
+        self.assertEqual([(x["name"], x["district"], x["ubn"], x["biz_items"], x["same_addr"]) for x in d["permitted"]],
+                         [("只有備查廣告有限公司", "中壢區", "33333333", "代銷", []), ("改名後不動產有限公司", "桃園區", "44444444", "仲介", ["測試005不動產有限公司"])])
+        self.assertEqual({x["reg_state"] for x in d["permitted"]}, {brokers.PERMIT_ONLY})      # 有許可不等於執業中
+        self.assertNotIn("負責人", json.dumps(d["permitted"], ensure_ascii=False))
+        self.assertEqual(next(b for b in d["brokers"] if b["name"] == "測試002不動產有限公司")["ubn"], "22222222")
+        self.assertEqual((d["branches"][0]["hq_city"], d["branches"][0]["hq_district"]), ("臺北市", "信義區"))
+        self.assertEqual([brokers._area(a) for a in ("新竹縣竹北市某路1號", "台北市中正區某路", "某路1號", None)],
+                         [("新竹縣", "竹北市"), ("臺北市", "中正區"), (None, None), (None, None)])
+
     def test_guards(self):
         with self.assertRaises(SourceError):
             brokers.build(raw(50), NOW)
