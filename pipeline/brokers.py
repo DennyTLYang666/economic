@@ -122,15 +122,22 @@ def repair(brokers, branches, fix=None):
             x[key] = good
             if x.get("store"):
                 x["store"] = x["store"].replace(bad, good)
-        for k in ("address", "hq_address", "store"):                     # 有的字寫成 &#33747;（菓）
+        for k in ("address", "hq_address", "moi_address", "store"):                     # 有的字寫成 &#33747;（菓）
             if x.get(k):
                 x[k] = html.unescape(x[k])
-        for k in ("address", "hq_address"):
+        for k in ("address", "hq_address", "moi_address"):
             for a, b in fix["address"].items():
                 if x.get(k):
                     x[k] = x[k].replace(a, b)
         if re.fullmatch(r"9\d{8}|3\d{7}", x.get("phone") or ""):       # 手機 9 碼、03 市話 8 碼：試算表存成數字，0 不見了
             x["phone"] = "0" + x["phone"]
+
+
+def other_addr(a, b):
+    """內政部登記地址 b 和市府名冊地址 a 不是同一個門牌時回 b（可能是另一個店面或舊址）；看不懂門牌就不說"""
+    x, y = addrgeo.parse(a or ""), addrgeo.parse(b or "")
+    key = lambda p: (p["road"], p.get("lane"), p.get("no"), p.get("sub"))   # noqa: E731
+    return b if x and y and x.get("no") and y.get("no") and key(x) != key(y) else None
 
 
 def permitted_only(moi_rows, brokers):
@@ -202,7 +209,8 @@ def build(raw, now):
                         "district": _s(r.get("鄉鎮市區名稱")), "biz_items": _items(r.get("執業項目_仲介"), r.get("執業項目_代銷")),
                         "reg_state": "／".join(x for x in (_s(r.get("執業狀態")), _s(r.get("許可狀態"))) if x) or None, "lat": lat, "lng": lng,
                         "ubn": _s(n.get("BusinessAdministrationNumber")), "org_type": _s(n.get("organizational_type")),
-                        "brand": brand, "kind": kind, "franchisor": franchisor})
+                        "brand": brand, "kind": kind, "franchisor": franchisor,
+                        "moi_address": other_addr(_s(r.get("經紀業地址")), _s(n.get("location")))})
     if len(brokers) < MIN_BROKERS:
         raise SourceError("桃園名冊只有 %d 筆（少於 %d），可能來源異常" % (len(brokers), MIN_BROKERS))
     branches = []

@@ -43,6 +43,9 @@ class Unit(unittest.TestCase):
         self.assertEqual({x["reg_state"] for x in d["permitted"]}, {brokers.PERMIT_ONLY})      # 有許可不等於執業中
         self.assertNotIn("負責人", json.dumps(d["permitted"], ensure_ascii=False))
         self.assertEqual(next(b for b in d["brokers"] if b["name"] == "測試002不動產有限公司")["ubn"], "22222222")
+        self.assertEqual({b["name"]: b["moi_address"] for b in d["brokers"] if b["moi_address"]}, {"測試003不動產有限公司": "桃園市桃園區別條路8號"})
+        self.assertEqual([brokers.other_addr("桃園市桃園區甲里甲路二段3號1樓", b) for b in ("桃園市桃園區甲路2段3號", "桃園市桃園區甲路二段5號", "某地", None)],
+                         [None, "桃園市桃園區甲路二段5號", None, None])
         self.assertEqual((d["branches"][0]["hq_city"], d["branches"][0]["hq_district"]), ("臺北市", "信義區"))
         self.assertEqual([brokers._area(a) for a in ("新竹縣竹北市某路1號", "台北市中正區某路", "某路1號", None)],
                          [("新竹縣", "竹北市"), ("臺北市", "中正區"), (None, None), (None, None)])
