@@ -1,0 +1,1 @@
+window.ECO_JSONP&&window.ECO_JSONP("data/site/major/index.json",{"updated":"2026-12-27T22:54:10+08:00","months":[{"m":"2026-12","n":436,"ty":{"war":61,"trade":130,"finance":46,"disaster":39,"politics":50,"policy":110}},{"m":"2025-04","n":202,"ty":{"war":40,"trade":40,"finance":40,"disaster":40,"politics":40,"policy":2}}]});
