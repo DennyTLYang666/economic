@@ -38,7 +38,7 @@ class Base(unittest.TestCase):
         t = tempfile.TemporaryDirectory()
         self.addCleanup(t.cleanup)
         self.out = Path(t.name)
-        self.cfg = M.load_cfg(dict(RAW, backtest_symbols=["twii", "spx"], live_from="2026-01"))
+        self.cfg = M.load_cfg(dict(RAW, backtest_symbols=["twii", "spx"], trusted="甲報|乙報|丙報|丁報"))
         self.daily = {"twii": rows(date(2026, 1, 1), 257), "spx": rows(date(2026, 1, 1), 257)}  # 到 2026-12-25
 
 
@@ -75,12 +75,13 @@ class TestCollect(Base):
         self.assertTrue(all("ss" not in x for x in d["items"]))
 
     def test_refresh_partial_and_total_failure(self):
-        good = lambda q: [it("俄羅斯飛彈空襲基輔釀一死", "2026-12-27T09:00+08:00")] if "空襲" in q else []
+        good = lambda q: [it("俄羅斯飛彈空襲基輔釀一死", "2026-12-27T09:00+08:00", u="https://n.test/a")] if "空襲" in q else []
         def flaky(q):
             if "關稅" in q:
                 raise SourceError("503")
             return good(q)
         with mock.patch.object(M, "feed", flaky):
+            M.save_month(self.out, "2026-11", [], {"war": {"2026-11-01": 1}})
             doc, errs = M.refresh(self.out, self.cfg, SC, self.daily, {}, NOW, pause=0)
         self.assertEqual((len(doc["items"]), len(errs)), (1, 1))
         before = M.month_path(self.out, "2026-12").read_text(encoding="utf-8")
@@ -94,10 +95,10 @@ class TestCollect(Base):
             calls.append(q)
             if "after:2025-02" in q and "關稅" in q:
                 raise SourceError("503")
-            return [it("俄羅斯飛彈空襲基輔", q.split("after:")[1][:10] + "T16:00+08:00")] if "空襲" in q else []
+            return [it("俄羅斯飛彈空襲基輔", d + "T16:00+08:00") for d in (q.split("after:")[1][:10], "2025-01-05")] if "空襲" in q else []
         with mock.patch.object(M, "feed", feed), mock.patch("builtins.print"):
             errs = M.backfill(self.out, self.cfg, {}, "2025-01", "2025-02", pause=0)
-            self.assertEqual((M.months(self.out), len(errs)), (["2025-01"], 4))
+            self.assertEqual((M.months(self.out), len(errs)), (["2025-01"], 3))
             n = len(calls)
             M.backfill(self.out, self.cfg, {}, "2025-01", "2025-01", pause=0)
         self.assertEqual(len(calls), n)
@@ -129,7 +130,7 @@ class TestBacktest(Base):
         t = list(csv.reader(io.StringIO((self.out / "major" / "backtest.csv").read_text(encoding="utf-8-sig"))))
         self.assertEqual(len(t), 3)  # 標題列＋2 家以上的 2 件
         self.assertTrue(t[2][2].startswith("'="))
-        self.assertEqual({len(r) for r in t}, {6 + 2 * 6})
+        self.assertEqual({len(r) for r in t}, {7 + 2 * 6})
         self.assertEqual(json.loads((self.out / "major" / "index.json").read_text(encoding="utf-8"))["months"][0]["ty"]["war"], 1)
 
     def test_auto_events(self):
@@ -141,9 +142,27 @@ class TestBacktest(Base):
         self.assertEqual(M.auto_events(self.out, self.cfg, [{"type": "war", "date": "2026-11-08"}], NOW), [])  # 已有人工建檔的不重複
 
 
-    def test_history_threshold(self):
-        cfg = M.load_cfg(dict(RAW, live_from="2026-12"))
-        self.assertEqual([M.is_big({"n": 2, "d": d}, cfg) for d in ("2026-11-10", "2026-12-10")], [True, False])
+    def test_finished_month_uses_volume(self):
+        """過完的月份看當天新聞量：平常每天 1 則，6/10 有 9 則 → 只有 6/10 是大新聞日，代表報導是和其他則最像的那一則。"""
+        day = lambda i: "2026-06-%02dT16:00+08:00" % i
+        raw = [(it("第%d週邊境零星交火" % i, day(i)), "war") for i in range(1, 25) if i != 10]
+        raw += [(it("以色列空襲伊朗核設施", day(10), "甲報"), "war")] + [(it("以色列空襲伊朗核設施後續第%s波影響" % c, day(10), "丁報"), "war") for c in "一二三四五六七"] + [(it("北韓試射飛彈落海", day(10), "乙報"), "war")]
+        M.merge_in(self.out, raw, self.cfg, {}, whole=True)
+        doc = M.month_doc(self.out, "2026-06")
+        self.assertEqual(doc["vol"]["war"]["2026-06-10"], 9)
+        self.assertEqual({x["d"][:10] for x in doc["items"] if M.is_big(x, doc["vol"], self.cfg)}, {"2026-06-10"})
+        e = M.auto_events(self.out, self.cfg, [], NOW)
+        self.assertEqual([x["date"] for x in e], ["2026-06-10"])
+        self.assertIn("空襲伊朗核設施", e[0]["title"])
+
+    def test_clean_title(self):
+        for a, b in (("川普表態將簽署晶片出口管制法案- 國際", "川普表態將簽署晶片出口管制法案"), ("全國今默哀1分鐘 降半旗1週 | 國際要聞 | 全球", "全國今默哀1分鐘 降半旗1週"),
+                     ("中美貿易戰 - 完整回顧與未來展望分析", "中美貿易戰 - 完整回顧與未來展望分析"), ("快訊｜台股大跌", "快訊｜台股大跌"), ("F-16 戰機升空攔截共軍", "F-16 戰機升空攔截共軍")):
+            self.assertEqual(M.clean(a), b)
+
+    def test_untrusted_only_counts(self):
+        got = M.cluster([], [(it("以色列空襲貝魯特真主黨參謀長喪生", "2026-12-27T10:00+08:00", s), "war") for s in ("八卦站", "甲報")] + [(it("通靈者預言日本將有海嘯", "2026-12-27T10:00+08:00", "八卦站"), "disaster")], {}, self.cfg["_ok"])
+        self.assertEqual([(x["s"], x["n"]) for x in got], [("甲報", 2)])
 
 
 class TestConfig(unittest.TestCase):

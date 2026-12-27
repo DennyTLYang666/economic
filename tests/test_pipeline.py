@@ -575,6 +575,9 @@ class TestNewsFeed(Base):
         fx = [i for i in its if "新台幣貶值" in i["t"]][0]
         self.assertIn("fx", fx["tg"])
         self.assertEqual(self.doc("meta")["sources"]["newsfeed"]["ok"], True)
+        maj = self.doc("major")
+        self.assertTrue(self.doc("meta")["sources"]["major"]["ok"])
+        self.assertEqual({t["id"] for t in maj["types"]}, {"war", "trade", "finance", "disaster", "politics", "policy"})
         imp = self.doc("impact")
         self.assertTrue(imp["events"] and self.doc("meta")["sources"]["impact"]["ok"])
         self.assertIn("covid-2020", self.doc("meta")["sources"]["impact"]["no_data"])  # 測試從空歷史開始，早期事件沒有行情，但不影響整體更新
