@@ -139,6 +139,25 @@ class Place(unittest.TestCase):
         self.assertEqual((h[1], h[2]), ("門牌", (250000, 2746000)))
 
 
+class Heat(unittest.TestCase):
+    def box(self, rows, dx=251, dy=3999):
+        return {"dx": dx, "dy": dy, "near": False, "city": "taoyuan", "rows": rows}
+
+    def r(self, ym, unit=3e5, total=9e6, pre=False):
+        return {"ym": ym, "unit": unit, "total": total, "pre": pre}
+
+    def test_cells(self):
+        tiles = {(83, 84): {("桃園區", "甲路", "1", 0): self.box([self.r(11511), self.r(11501, 3.2e5), self.r(11401, 3.4e5)]),
+                            ("桃園區", "甲路", "2", 0): self.box([self.r(11301, 4e5), self.r(11101, 9e5), self.r(11511, 9e6, pre=True)]),
+                            ("桃園區", "乙路", "1", 3): self.box([self.r(11511, 1e5, 1.25e7)] * 4, dx=4000, dy=4000),
+                            ("桃園區", "乙路", "3", 0): self.box([self.r(11511, pre=True)], dx=0, dy=0)}}
+        big, small = lvr.heat(tiles, 1151210)["lv"]
+        self.assertEqual((big["s"], small["s"]), (4, 16))
+        self.assertEqual(small["r"], [[1329, 1359, 0, 2, 0, 4, 33, 5, 34],          # 同一格不同門牌合起來；預售時買的不算；不到 4 筆中位數寫 0
+                                      [1343, 1359, 3, 4, 1250, 4, 1250, 4, 1250]])   # 透天是總價（萬）；剛好在邊上的算在這個格子裡；只有預售的不列
+        self.assertEqual([r[:4] for r in big["r"]], [[332, 339, 0, 2], [335, 339, 3, 4]])
+
+
 class Whole(unittest.TestCase):
     def test_run_and_keep_old(self):
         with tempfile.TemporaryDirectory() as t:
@@ -158,6 +177,8 @@ class Whole(unittest.TestCase):
                 self.assertEqual(lvr.main(["--root", str(root), "--src", str(src), "--workers", "1"]), 0)
             ix = json.loads((d / "index.json").read_text(encoding="utf-8"))
             self.assertEqual((ix["lvr"]["asof"], ix["lvr"]["n"], len(ix["lvr"]["tiles"])), ("2026-12-10", 20, 1))
+            self.assertEqual(ix["lvr"]["heat"], 1)
+            self.assertIn(b'"lv":[{"s":4,"r":[[', (d / "d_heat.js").read_bytes())
             f = d / ("d_%s.js" % ix["lvr"]["tiles"][0])
             before = f.read_bytes()
             self.assertIn(b"window.ECO_JSONP", before)

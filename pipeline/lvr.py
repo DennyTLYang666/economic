@@ -20,6 +20,8 @@
   d_<ix>_<iy>.js  {"k", "c": {區: 縣市 id}（東區、北區好幾個縣市都有）, "roads": [[區, "民族路二段12巷3弄"], …], "r": [[緯偏移, 經偏移, 路索引, "225之1", 型態, 總樓層, 完工年月, 約略, [成交…]], …]}
                   偏移＝(座標−格子西南角)×1e5；年月＝民國年*100+月；成交＝[年月, 樓層(0＝整棟), 總價萬, 坪數, 單價萬/坪, 房, 旗標, 土地坪(只有透天)]（新→舊）
                   旗標：1 預售時買的、2 含車位、4 車位價或坪數是推估
+  d_heat.js/.json 熱力圖的方格：兩種大小（約 1 公里、約 250 公尺），每格各型態近 1／3／5 年的筆數與中位數（透天是總價萬，其他是單價萬/坪）
+                  {"lv": [{"s": 一個地圖格子切幾份, "r": [[欄, 列, 型態, 筆數1, 中位1, 筆數3, 中位3, 筆數5, 中位5], …]}, …]}；不含預售時買的，少於 4 筆中位數寫 0
   d_index.js      資料截至日、型態名稱、各縣市筆數與定位率、各區各型態近 1／3 年中位數
 """
 import argparse
@@ -38,7 +40,7 @@ from pathlib import Path
 from statistics import median
 
 from . import addrgeo, doors, poi
-from .common import ROOT, TZ, SourceError, atomic_write
+from .common import ROOT, TZ, SourceError, atomic_write, write_pair
 
 BASE = "https://plvr.land.moi.gov.tw/"
 CODE = {"taoyuan": "h", "taipei": "a", "newtaipei": "f", "hsinchu_city": "o", "hsinchu_county": "j", "tainan": "d"}
@@ -50,6 +52,7 @@ SPECIAL = re.compile("公設保留地|公共設施保留地|道路|持分|親友
 PARK_YUAN, PARK_PING, PARK_MIN = 1500000, 8.5, 30          # 車位推估的最後預設值、分組至少幾筆
 PARK_PRICE_OK, PARK_AREA_OK = (100000, 8000000), (1.0, 20.0)
 FEW = 4                  # 少於幾筆不算中位數
+HEAT = (4, 16)           # 熱力圖方格：一個地圖格子（0.04 度）切幾份；約 1 公里、約 250 公尺
 META = "lvr_area.json"   # data/series：poi.write_index 用它把 lvr 資訊放進 index
 CN = {c: i for i, c in enumerate("零一二三四五六七八九")}
 CNS = "零一二三四五六七八九"
@@ -381,6 +384,28 @@ def place(rows, cid, idx, grid):
     return tiles, stat
 
 
+def heat(tiles, until):
+    """熱力圖的方格（格式見檔頭）；規則和 medians 相同：不含預售時買的、少於 FEW 筆不給中位數、各型態分開算"""
+    since, out = [back(until // 100, y * 12) for y in (1, 3, 5)], []
+    for s in HEAT:
+        g, w = {}, 4000 // s                     # 偏移的單位是 1e-5 度，一格 0.04 度＝4000
+        for (ix, iy), items in tiles.items():
+            for (_, _, _, k), b in items.items():
+                key = (ix * s + min(b["dx"] // w, s - 1), iy * s + min(b["dy"] // w, s - 1), k)
+                g.setdefault(key, []).extend((r["ym"], r["total"] if k == 3 else r["unit"]) for r in b["rows"] if not r["pre"])
+        rows = []
+        for key, v in sorted(g.items()):
+            row = list(key)
+            for t in since:
+                a = [x for ym_, x in v if ym_ > t]
+                u = [x for x in a if x]
+                row += [len(a), _num(median(u) / 1e4, 0 if key[2] == 3 else 1) if len(u) >= FEW else 0]
+            if row[7]:
+                rows.append(row)
+        out.append({"s": s, "r": rows})
+    return {"lv": out}
+
+
 def tile_doc(key, items):
     roads, ri, out = [], {}, []
     for (d, road, no, k), b in sorted(items.items()):
@@ -437,6 +462,7 @@ def write(root, works, since, until, now):
         fn = "d_%s.js" % k
         keep.add(fn)
         write_js(d / fn, tile_doc(k, items), "data/site/poi/" + fn)
+    write_pair(d / "d_heat.json", heat({tuple(map(int, k.split("_"))): v for k, v in tiles.items()}, until), "data/site/poi/d_heat.json")    # .js 給地圖頁，.json 給 CRM 伺服器
     for p in d.glob("d_*_*.js"):
         if p.name not in keep:
             p.unlink()
@@ -445,7 +471,7 @@ def write(root, works, since, until, now):
         s = w["stat"]
         cities[w["city"]] = {"name": doors.CITIES[w["city"]]["name"], "n": w["n"], "on_map": s["門牌"] + s["近似門牌"], "near": s["近似門牌"], "pre": w["pre"],
                              "dropped": w["drop"]["special"] + w["drop"]["odd"], "med": w["med"]}
-    meta = {"version": 1, "updated": now.isoformat(timespec="seconds"), "asof": iso(until), "since": "%d-%02d" % (since // 100 + 1911, since % 100), "types": TYPES,
+    meta = {"version": 1, "updated": now.isoformat(timespec="seconds"), "asof": iso(until), "since": "%d-%02d" % (since // 100 + 1911, since % 100), "types": TYPES, "heat": 1,
             "n": n, "on_map": sum(c["on_map"] for c in cities.values()), "source": "內政部不動產成交案件實際資訊（實價登錄）", "url": BASE, "license": "政府資料開放授權條款第 1 版",
             "note": "成交行情參考，不是估價。不含土地、單賣車位、預售屋買賣；親友等特殊交易與明顯異常的不列；預售時買、交屋才登記的看得到但不算進行情。"}
     write_js(d / "d_index.js", dict(meta, cities=cities), "data/site/poi/d_index.js")
