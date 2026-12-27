@@ -561,7 +561,7 @@ class TestNewsFeed(Base):
         os.environ["MOCK_NEWS_BIG"] = "1"
         self.assertEqual(self.go("--mode", "daily"), 0)
         d = self.doc("newsfeed")
-        self.assertEqual([t["id"] for t in d["topics"]][:2], ["fx", "mkt"])
+        self.assertEqual([t["id"] for t in d["topics"]][:3], ["world", "fx", "mkt"])
         self.assertFalse(d["ai"])
         its = d["items"]
         self.assertGreater(len(its), 20)
@@ -575,6 +575,9 @@ class TestNewsFeed(Base):
         fx = [i for i in its if "新台幣貶值" in i["t"]][0]
         self.assertIn("fx", fx["tg"])
         self.assertEqual(self.doc("meta")["sources"]["newsfeed"]["ok"], True)
+        imp = self.doc("impact")
+        self.assertTrue(imp["events"] and self.doc("meta")["sources"]["impact"]["ok"])
+        self.assertIn("covid-2020", self.doc("meta")["sources"]["impact"]["no_data"])  # 測試從空歷史開始，早期事件沒有行情，但不影響整體更新
 
     def test_retention_and_accumulate(self):
         from datetime import datetime, timedelta

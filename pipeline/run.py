@@ -16,7 +16,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import bankfx, brokers, build, chips, events, fetch, fnp, food, funds, navhist, news, newsfeed, outlook, parking, poi, ratesprob, spot, stockta, weather
+from . import bankfx, brokers, build, chips, events, fetch, fnp, food, funds, impact, navhist, news, newsfeed, outlook, parking, poi, ratesprob, spot, stockta, weather
 from .common import KEEP_DAYS, ROOT, TZ, SourceError, atomic_write, load_series, merge_bars, save_series, write_pair
 
 MIN_OK_RATIO = 0.5  # 報價成功的標的低於這個比例，視為整體失敗，不更新網站
@@ -109,6 +109,12 @@ def main(argv=None):
     track = set(ocfg.get("track") or [])  # 要累積盤中最高／最低價的標的（預估成績單用）
     ta_ids = set(stockta.ids(cfg))  # 股市技術指標也要最高／最低價
     hl = outlook.load_hl(sdir / "hl.csv")
+    for s in cfg["symbols"]:  # 以前存的期貨、匯率在夏令時間會早一天，載入時順手修正（修過的不會再動）
+        for sym in (s.get("yahoo") or [])[:1]:
+            if daily.get(s["id"]):
+                daily[s["id"]] = fetch.fix_dst(daily[s["id"]], sym)
+            if hl.get(s["id"]):
+                hl[s["id"]] = dict(fetch.fix_dst(sorted(hl[s["id"]].items()), sym))
     inst = chips.load_inst(sdir / "inst.csv")
     night = read_json(sdir / "night_cache.json")
     bcfg = read_json(root / "config" / "bankfx.json") or bankfx.DEFAULT
@@ -376,6 +382,21 @@ def main(argv=None):
         except SourceError as e:
             src["newsfeed"] = {"ok": False, "errors": 1}
             log("[提醒] 新聞彙整失敗，沿用上一版：%s" % str(e)[:120])
+
+    # ---------- 重大事件與事後影響（用現有日線計算，不另外連網；要在新聞彙整之後） ----------
+    icfg = impact.load_cfg(read_json(root / "config" / "impact.json"))
+    if icfg["enabled"] and icfg["events"]:
+        try:
+            px_path = sdir / impact.PX_FILE
+            px = impact.keep_px(icfg, daily, impact.load_px(px_path))
+            impact.save_px(px_path, px)
+            nf = docs.get("newsfeed") or read_json(out / "newsfeed.json") or {}
+            idoc = impact.build(icfg, cfg, daily, px, nf.get("items"), read_json(out / "impact.json"), now)
+            docs["impact"] = idoc
+            src["impact"] = {"ok": True, "events": len(idoc["events"]), "no_data": [e["id"] for e in idoc["events"] if not e["rows"]]}
+        except (ValueError, KeyError, TypeError, IndexError, AttributeError, OSError) as e:  # 加值資料：失敗保留上一版
+            src["impact"] = {"ok": False, "error": str(e)[:200]}
+            problems.append("重大事件影響：" + str(e)[:160])
 
     # ---------- 不動產經紀業名冊（給 CRM；加值資料：失敗保留上一版） ----------
     if plan_brokers:

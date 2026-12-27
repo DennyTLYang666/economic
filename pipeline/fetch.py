@@ -30,6 +30,48 @@ def pick_range(last_date, today):
     return HIST
 
 
+def bar_date(t, off):
+    """日線時間戳 → 交易日。Yahoo 只給「現在」的時差（gmtoffset）：冬天回抓夏令時間的日線時，期貨、匯率（從當地 00:00 起算）
+    會變成前一天 23:00，日期整段早一天。剛好落在 23:00:00 的就是這種，往後推 1 小時。"""
+    d = datetime.fromtimestamp(t + off, timezone.utc)
+    return (d + timedelta(hours=1) if (d.hour, d.minute, d.second) == (23, 0, 0) else d).date()
+
+
+def _nth_sunday(y, m, n):
+    d = date(y, m, 1)
+    return d + timedelta(days=(6 - d.weekday()) % 7 + 7 * (n - 1))
+
+
+def _last_sunday(y, m):  # 只用在 3、10 月（都有 31 天）
+    d = date(y, m, 31)
+    return d - timedelta(days=(d.weekday() + 1) % 7)
+
+
+def fix_dst(rows, sym):
+    """修正以前存下來、日期早一天的夏令時間資料（見 bar_date）。rows＝[(日期, …)]，已經正確的不會再動。
+    期貨、美元指數看美國夏令時間；匯率看英國夏令時間。該年夏令時間內「有週日、沒有週五」才是位移過的。"""
+    if sym.endswith("=X"):
+        span = lambda y: (_last_sunday(y, 3), _last_sunday(y, 10))
+    elif sym.endswith("=F") or sym == "DX-Y.NYB":
+        span = lambda y: (_nth_sunday(y, 3, 2), _nth_sunday(y, 11, 1))
+    else:
+        return rows
+    one, bad = timedelta(days=1), set()
+    for y in {r[0].year for r in rows}:
+        a, b = span(y)
+        wd = [r[0].weekday() for r in rows if a <= r[0] + one < b]
+        if 6 in wd and 4 not in wd:
+            bad.add(y)
+    if not bad:
+        return rows
+    out = {}
+    for r in rows:
+        a, b = span(r[0].year)
+        d = r[0] + one if r[0].year in bad and a <= r[0] + one < b else r[0]
+        out[d] = (d,) + tuple(r[1:])
+    return [out[d] for d in sorted(out)]
+
+
 def yahoo_bars(sym, rng):
     """回傳 (bars, meta)。bars＝[(交易所當地日期, 收盤價)]（原始收盤價，不調整股利）。"""
     body = json.loads(http_get("%s/%s?range=%s&interval=1d&includePrePost=false" % (url("YAHOO"), urllib.parse.quote(sym), rng)))
@@ -47,7 +89,7 @@ def yahoo_bars(sym, rng):
     bars, hl = [], {}
     for k, (t, v) in enumerate(zip(ts, closes)):
         if v is not None and v == v:
-            d = datetime.fromtimestamp(t + off, timezone.utc).date()
+            d = bar_date(t, off)
             bars.append((d, float(v)))
             h, l = (highs[k] if k < len(highs) else None), (lows[k] if k < len(lows) else None)
             if h is not None and l is not None and h == h and l == l:
