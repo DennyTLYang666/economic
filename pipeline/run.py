@@ -16,7 +16,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import bankfx, brokers, build, chips, events, fetch, fnp, food, funds, impact, navhist, news, newsfeed, outlook, parking, poi, ratesprob, spot, stockta, weather
+from . import bankfx, brokers, build, chips, events, fetch, fnp, food, funds, impact, majornews, navhist, news, newsfeed, outlook, parking, poi, ratesprob, spot, stockta, weather
 from .common import KEEP_DAYS, ROOT, TZ, SourceError, atomic_write, load_series, merge_bars, save_series, write_pair
 
 MIN_OK_RATIO = 0.5  # 報價成功的標的低於這個比例，視為整體失敗，不更新網站
@@ -148,7 +148,7 @@ def main(argv=None):
     kcfg = parking.load_cfg(read_json(root / "config" / "parking.json"))
     plan_park = (not args.offline and args.food != "no" and kcfg["enabled"] is not False and bool(pcfg["regions"])
                  and (args.food == "yes" or (args.mode == "daily" and parking.due(kcfg, root, now))))
-    prog = Progress(2 + (0 if args.offline else 7) + (1 if full else 0) + 3 * int(plan_funds) + 2 * int(plan_news) + int(plan_brokers) + int(plan_weather) + int(plan_fnp)
+    prog = Progress(2 + (0 if args.offline else 7) + (1 if full else 0) + 3 * int(plan_funds) + 3 * int(plan_news) + int(plan_brokers) + int(plan_weather) + int(plan_fnp)
                     + int(plan_poi) + int(plan_food) + int(plan_park))
     status, problems = {}, []
     src = {"yahoo": {"ok": 0, "fail": 0, "errors": []}, "fred": {"ok": 0, "fail": 0, "errors": []},
@@ -383,6 +383,24 @@ def main(argv=None):
             src["newsfeed"] = {"ok": False, "errors": 1}
             log("[提醒] 新聞彙整失敗，沿用上一版：%s" % str(e)[:120])
 
+    # ---------- 重大新聞（每類都抓最新的，有沒有市場影響都收；舊的依月份保存供回測） ----------
+    mcfg = majornews.load_cfg(read_json(root / "config" / "major_news.json"))
+    if mcfg["enabled"] and mcfg["types"]:
+        try:
+            if want_news:
+                prog.stage("重大新聞（戰爭、關貿、金融、天災…）")
+                weights = newsfeed.load_cfg(root / "config" / "news_topics.json")["hot"]["sources"]
+                docs["major"], merr = majornews.refresh(out, mcfg, cfg, daily, weights, now, pause=min(args.pause, 0.3))
+                problems += merr[:3]
+            elif majornews.months(out):  # 沒抓新聞的這次：新聞沿用，漲跌跟著最新報價重算
+                docs["major"] = majornews.build(out, mcfg, cfg, daily, now)
+                docs["major"]["updated"] = (read_json(out / "major.json") or docs["major"])["updated"]
+            if docs.get("major"):
+                src["major"] = {"ok": True, "items": len(docs["major"]["items"]), "newest": {t["id"]: t["newest"] for t in docs["major"]["types"]}}
+        except (SourceError, ValueError, KeyError, TypeError, IndexError, AttributeError, OSError) as e:  # 加值資料：失敗保留上一版
+            src["major"] = {"ok": False, "error": str(e)[:200]}
+            problems.append("重大新聞：" + str(e)[:160])
+
     # ---------- 重大事件與事後影響（用現有日線計算，不另外連網；要在新聞彙整之後） ----------
     icfg = impact.load_cfg(read_json(root / "config" / "impact.json"))
     if icfg["enabled"] and icfg["events"]:
@@ -391,7 +409,10 @@ def main(argv=None):
             px = impact.keep_px(icfg, daily, impact.load_px(px_path))
             impact.save_px(px_path, px)
             nf = docs.get("newsfeed") or read_json(out / "newsfeed.json") or {}
-            idoc = impact.build(icfg, cfg, daily, px, nf.get("items"), read_json(out / "impact.json"), now)
+            mj = docs.get("major") or read_json(out / "major.json") or {}
+            pool = (nf.get("items") or []) + [dict(it, tg=["world"]) for it in mj.get("items", [])]
+            auto = majornews.auto_events(out, mcfg, icfg["events"], now) if mcfg["enabled"] else []
+            idoc = impact.build(icfg, cfg, daily, px, pool, read_json(out / "impact.json"), now, auto, [{"id": t["id"], "name": t["name"]} for t in mcfg["types"]])
             docs["impact"] = idoc
             src["impact"] = {"ok": True, "events": len(idoc["events"]), "no_data": [e["id"] for e in idoc["events"] if not e["rows"]]}
         except (ValueError, KeyError, TypeError, IndexError, AttributeError, OSError) as e:  # 加值資料：失敗保留上一版

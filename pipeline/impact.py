@@ -27,7 +27,6 @@ PEAK = 60           # 最大波動看事件後幾個交易日
 MAX_GAP = 10        # 基準收盤離事件超過這麼多天＝那段沒有資料
 MIN_GROUP = 3       # 同類事件少於這個數不算中位數
 NEWS_KEEP = 8
-RECENT_DAYS = 7
 PRE_DAYS = 110      # 事件前要留的日曆天（約 60 多個交易日）
 POST_DAYS = 200     # 事件後要留的日曆天（約 130 個交易日）
 US = {"spx", "sox", "vix", "us10y", "brent", "xauusd", "dxy", "usdtwd"}  # 收盤比台灣晚的市場，用 base_us
@@ -160,24 +159,13 @@ def _brief(it):
 def attach_news(events, cfg_events, items, old):
     """每件事件最近的報導。新聞頁只留幾天，所以和上一次的結果合併，保留最新 NEWS_KEEP 則。"""
     prev = {e.get("id"): e.get("news") or [] for e in (old or {}).get("events", [])}
-    used = set()
     for e, c in zip(events, cfg_events):
         hit = []
         if c.get("match"):
             pat = re.compile(c["match"])
             hit = [it for it in items if "world" in (it.get("tg") or []) and (it.get("d") or "")[:10] >= c["date"] and pat.search(it["t"])]
-        used |= {it["id"] for it in hit}
         merged = {n["u"]: n for n in prev.get(e["id"], []) + [_brief(it) for it in hit]}
         e["news"] = sorted(merged.values(), key=lambda n: n.get("d", ""), reverse=True)[:NEWS_KEEP]
-    return used
-
-
-def recent(items, used, now):
-    """最近一週的重大新聞裡，還沒對應到任何建檔事件的（提醒要不要建檔）。"""
-    lim = (now - timedelta(days=RECENT_DAYS)).isoformat()
-    l = [it for it in items if (it.get("tg") or [""])[0] == "world" and it["id"] not in used and (it.get("d") or "") >= lim and (it.get("hot") or it.get("n", 1) >= 2)]
-    l.sort(key=lambda it: (-(it.get("imp") or 0), it.get("d", "")))
-    return sorted((_brief(it) for it in l[:NEWS_KEEP]), key=lambda n: n.get("d", ""), reverse=True)
 
 
 # ---------- 早期事件的行情（日線檔只留約三年，事件資料要另外留） ----------
@@ -251,27 +239,28 @@ def backfill(cfg, symcfg, daily, px, pause=0.3):
 
 
 # ---------- 對外 ----------
-def build(cfg, symcfg, daily, px, items, old, now):
+def build(cfg, symcfg, daily, px, items, old, now, auto=(), extra_types=()):
     meta = {s["id"]: s for s in symcfg["symbols"]}
     keys = set(cfg.get("key") or cfg["symbols"][:4])
     syms = [{"id": i, "name": (cfg.get("names") or {}).get(i) or meta[i].get("short") or meta[i]["name"], "kind": meta[i].get("kind", "price"), "dec": meta[i].get("dec", 2), "key": i in keys}
             for i in cfg["symbols"] if i in meta]
     hz, today, evs = cfg["horizons"], now.date(), []
-    cevs = sorted((e for e in cfg["events"] if parse_d(e["date"]) <= today), key=lambda e: e["date"], reverse=True)
+    cevs = sorted((e for e in list(cfg["events"]) + list(auto) if parse_d(e["date"]) <= today), key=lambda e: e["date"], reverse=True)
     for e in cevs:
         rows = []
         for s in syms:
             r = measure(px.get(e["id"], {}).get(s["id"]) or daily.get(s["id"]) or [], base_day(e, s["id"]), s["kind"], hz)
             if r:
                 rows.append(dict(id=s["id"], **r))
-        d0 = parse_d(e["date"])
-        near = [o["id"] for o in cevs if o["id"] != e["id"] and 0 <= (parse_d(o["date"]) - d0).days <= 180]  # 半年內又發生的事件：後段變化不能全算在這件頭上
+        d0, au = parse_d(e["date"]), bool(e.get("auto"))
+        near = [o["id"] for o in cevs if not o.get("auto") and o["id"] != e["id"] and 0 <= (parse_d(o["date"]) - d0).days <= 180]  # 半年內又發生的事件：後段變化不能全算在這件頭上
         evs.append({"id": e["id"], "date": e["date"], "title": e["title"], "type": e["type"], "dir": e["dir"], "region": e.get("region", ""),
                     "ongoing": bool(e.get("ongoing")), "days": (today - d0).days, "summary": e.get("summary", ""), "points": e.get("points") or [], "src": e["src"],
-                    "text": story(rows, syms, hz), "rows": rows, "overlap": near[::-1]})
-    used = attach_news(evs, cevs, items or [], old)
-    return {"updated": now.isoformat(timespec="seconds"), "horizons": hz, "symbols": syms, "types": cfg["types"], "events": evs,
-            "groups": groups(evs, syms, cfg["types"], hz), "recent": recent(items or [], used, now),
+                    "text": story(rows, syms, hz), "rows": rows, "overlap": near[::-1], **({"auto": True, "n": e["n"]} if au else {})})
+    attach_news(evs, cevs, items or [], old)
+    types = cfg["types"] + [t for t in extra_types if t["id"] not in {x["id"] for x in cfg["types"]}]
+    return {"updated": now.isoformat(timespec="seconds"), "horizons": hz, "symbols": syms, "types": types, "events": evs,
+            "groups": groups(evs, syms, cfg["types"], hz),
             "note": "數字是事件之後的市場變化，不代表都是這件事造成的；同類事件樣本少，過去的反應不保證會重演。不是預測，也不是投資建議。"}
 
 

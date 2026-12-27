@@ -106,7 +106,6 @@ class TestDoc(unittest.TestCase):
         d = self.build([it("1", "伊朗油輪遇襲"), it("2", "某國強震"), it("3", "伊朗足球", tg=["sports"])])
         b = next(e for e in d["events"] if e["id"] == "b")
         self.assertEqual([n["id"] for n in b["news"]], ["1"])
-        self.assertEqual([n["id"] for n in d["recent"]], ["2"])
         b2 = next(e for e in self.build([], d)["events"] if e["id"] == "b")
         self.assertEqual([n["id"] for n in b2["news"]], ["1"])
 
