@@ -15,18 +15,23 @@
   * 成交日早於完工日＝預售時買的，交屋才登記：旗標 1，畫面看得到，但不算進成屋行情。
   * 單價＝(總價−車位價)÷(建物坪−車位坪)；車位沒登錄價格或坪數時用同縣市中位數推估（旗標 4）。
   * 門牌找不到、只能對到路段中點的不放（點在錯的位置比沒有更糟）；數量寫在 d_index 的 cities。
-備註原文、移轉編號、「之幾」戶號都不輸出。
+備註原文、移轉編號、「之幾」戶號、地號都不輸出。
 
 輸出 data/site/poi/：
   d_<ix>_<iy>.js  {"k", "c": {區: 縣市 id}（東區、北區好幾個縣市都有）, "roads": [[區, "民族路二段12巷3弄"], …], "r": [[緯偏移, 經偏移, 路索引, "225之1", 型態, 總樓層, 完工年月, 約略, [成交…]], …]}
                   偏移＝(座標−格子西南角)×1e5；年月＝民國年*100+月；成交＝[年月, 樓層(0＝整棟), 總價萬, 坪數, 單價萬/坪, 房, 旗標, 土地坪(只有透天)]（新→舊）
                   旗標：1 預售時買的、2 含車位、4 車位價或坪數是推估
+                  "g": [社區代碼, …]；r 的第 10 欄（有才寫）＝第幾個社區（1 起算）。社區＝同地段、同母地號、同完工年（大樓、華廈、套房；公寓分開），是推估，實登沒有社區名稱
   d_heat.js/.json 熱力圖的方格：兩種大小（約 1 公里、約 250 公尺），每格各型態近 1／3／5 年的筆數與中位數（透天是總價萬，其他是單價萬/坪）
                   {"lv": [{"s": 一個地圖格子切幾份, "r": [[欄, 列, 型態, 筆數1, 中位1, 筆數3, 中位3, 筆數5, 中位5], …]}, …]}；不含預售時買的，少於 4 筆中位數寫 0
+                  最後再接三欄：近 1／3／5 年的另一個中位數（透天是單價，其他是總價）
+  d_area.js/.json 各層行情：{"a": [[縣市 id, 區], …], "d": 行政區, "s": 地段}；每層 [[a 的第幾個, 名稱, 緯, 經, [[型態, 筆數1, 單價1, 總價1, 筆數3, 單價3, 總價3, 筆數5, 單價5, 總價5], …]], …]
+  d_vill.js/.json 同上，只有 "v": 里（門牌對到的里；選了才載）
   d_index.js      資料截至日、型態名稱、各縣市筆數與定位率、各區各型態近 1／3 年中位數
 """
 import argparse
 import csv
+import hashlib
 import http.client
 import io
 import json
@@ -36,12 +41,13 @@ import subprocess
 import sys
 import time
 import zipfile
+from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime
 from pathlib import Path
 from statistics import median
 
-from . import addrgeo, doors, poi
+from . import addrgeo, doors, lin, poi
 from .common import ROOT, TZ, SourceError, atomic_write, write_pair
 
 BASE = "https://plvr.land.moi.gov.tw/"
@@ -55,11 +61,14 @@ PARK_YUAN, PARK_PING, PARK_MIN = 1500000, 8.5, 30          # 車位推估的最�
 PARK_PRICE_OK, PARK_AREA_OK = (100000, 8000000), (1.0, 20.0)
 FEW = 4                  # 少於幾筆不算中位數
 HEAT = (4, 16)           # 熱力圖方格：一個地圖格子（0.04 度）切幾份；約 1 公里、約 250 公尺
+COMM_M = 300             # 社區的門牌離中心最遠幾公尺（實際 99% 在 125 公尺內）
 META = "lvr_area.json"   # data/series：poi.write_index 用它把 lvr 資訊放進 index
 CN = {c: i for i, c in enumerate("零一二三四五六七八九")}
 CNS = "零一二三四五六七八九"
 FIELDS = ("鄉鎮市區", "交易標的", "土地位置建物門牌", "土地移轉總面積平方公尺", "交易年月日", "交易筆棟數", "移轉層次", "總樓層數", "建物型態", "建築完成年月",
           "建物移轉總面積平方公尺", "建物現況格局-房", "總價元", "車位移轉總面積平方公尺", "車位總價元", "備註", "編號")
+LAND = ("編號", "土地位置", "土地移轉面積平方公尺", "地號")
+LAND_FILE = "_lvr_land_a_land.csv"          # 土地檔（一筆成交可能好幾列）
 
 
 def log(m):
@@ -235,10 +244,11 @@ def ym(s):
 
 def read(zips, code, since, until):
     """一個縣市的房屋買賣（同編號以後面的檔為準）。since＝年月、until＝yyymmdd。"""
-    rows = {}
+    rows, land = {}, {}
     for p in zips:
         with zipfile.ZipFile(p) as z:
             raw = z.read(code + "_lvr_land_a.csv").decode("utf-8-sig", "replace")
+            lots = z.read(code + LAND_FILE).decode("utf-8-sig", "replace") if code + LAND_FILE in z.namelist() else ""
         rd = csv.DictReader(io.StringIO(raw))
         miss = [f for f in FIELDS if f not in (rd.fieldnames or [])]
         if miss:
@@ -246,6 +256,18 @@ def read(zips, code, since, until):
         for r in rd:
             if r["編號"] and re.match("房地|建物", r["交易標的"] or ""):
                 rows[r["編號"]] = r
+        rd = csv.reader(io.StringIO(lots))
+        head = next(rd, [])
+        if any(f not in head for f in LAND):
+            raise SourceError("%s 土地檔欄位不見了：%s" % (Path(p).name, "、".join(f for f in LAND if f not in head)))
+        i, s, a, n = (head.index(f) for f in LAND)
+        big = {}
+        for x in rd:         # 一筆成交有好幾個地號：用移轉面積最大的那個（路地的持分通常很小）
+            if len(x) > max(i, s, a, n) and x[s] and re.fullmatch(r"\d{8}", x[n]):
+                v = _f(x[a])
+                if x[i] not in big or v > big[x[i]][0]:
+                    big[x[i]] = (v, x[s].strip(), x[n])
+        land.update(big)
     out, drop = [], {"special": 0, "odd": 0, "old": 0}
     for r in rows.values():
         day, t = ym(r["交易年月日"])
@@ -263,7 +285,8 @@ def read(zips, code, since, until):
         out.append({"area": r["鄉鎮市區"], "addr": r["土地位置建物門牌"], "day": day, "ym": t, "k": kind_of(r["建物型態"] or ""), "fl": floor_of(r["移轉層次"]),
                     "fls": cn(re.sub("層$", "", r["總樓層數"] or "")), "built": built[1], "pre": bool(built[0] and built[0] > day), "total": _f(r["總價元"]),
                     "ping": _f(r["建物移轉總面積平方公尺"]) / PING, "land": _f(r["土地移轉總面積平方公尺"]) / PING, "room": _i(r["建物現況格局-房"]),
-                    "np": n, "pp": _f(r["車位總價元"]), "pa": _f(r["車位移轉總面積平方公尺"]) / PING, "id": r["編號"]})
+                    "np": n, "pp": _f(r["車位總價元"]), "pa": _f(r["車位移轉總面積平方公尺"]) / PING, "id": r["編號"],
+                    "sect": land.get(r["編號"], (0, "", ""))[1], "lot": land.get(r["編號"], (0, "", ""))[2]})
     return out, drop
 
 
@@ -376,7 +399,7 @@ def place(rows, cid, idx, grid):
         if lv not in ("門牌", "近似門牌"):
             continue
         p, _, (la, lo) = m
-        r["area"] = p["d"]         # 新竹市的區由門牌補上（各區行情用）
+        r["area"], r["at"] = p["d"], (la, lo)         # 新竹市的區由門牌補上（各區行情用）
         ix, iy = math.floor((lo - grid["origin_lon"]) / grid["tile"] + 1e-9), math.floor((la - grid["origin_lat"]) / grid["tile"] + 1e-9)
         road = seg(p["road"]) + ("%d巷" % p["lane"] if p["lane"] else "") + ("%d弄" % p["alley"] if p["alley"] else "")
         no = "%d%s" % (p["no"], "之%d" % p["sub"] if p["sub"] else "")
@@ -384,6 +407,95 @@ def place(rows, cid, idx, grid):
             "dy": round((la - grid["origin_lat"] - iy * grid["tile"]) * 1e5), "dx": round((lo - grid["origin_lon"] - ix * grid["tile"]) * 1e5), "near": lv != "門牌", "city": cid, "rows": []})
         box["rows"].append(r)
     return tiles, stat
+
+
+def mid(v, nd):
+    """中位數（萬）；少於 FEW 筆＝0"""
+    v = [x for x in v if x]
+    return _num(median(v) / 1e4, nd) if len(v) >= FEW else 0
+
+
+def communities(cid, rows):
+    """同地段、同母地號、同完工年＝一個社區（和 CRM 的 lvr_comm 同一個想法；特例沒有收）。寫進 r["cm"]，成屋成交不到 FEW 筆的不算。"""
+    lot, g = {}, {}
+    for r in rows:
+        if r["k"] in (0, 1, 2, 4) and r["sect"]:
+            lot.setdefault((r["area"], r["sect"], r["lot"], r["k"] == 2), []).append(r)
+    for (area, sect, no, apt), v in lot.items():
+        b = [r["built"] // 100 + (r["built"] % 100 - 1) / 12 for r in v if r["built"]]
+        if b:
+            g.setdefault((area, sect, no[:4], apt, round(median(b))), []).extend(v)
+    for key, v in g.items():
+        at = [r["at"] for r in v if "at" in r]
+        if not at:
+            continue
+        la, lo = median(x[0] for x in at), median(x[1] for x in at)
+        v = [r for r in v if "at" in r and math.hypot((r["at"][0] - la) * 110900, (r["at"][1] - lo) * 101000) <= COMM_M]     # 離太遠＝門牌或地號登錯
+        if sum(not r["pre"] for r in v) >= FEW:
+            c = hashlib.sha1(repr((cid,) + key).encode("utf-8")).hexdigest()[:10]     # 每次重做都一樣，也看不出地號
+            for r in v:
+                r["cm"] = c
+
+
+def villages(root, cid, rows, grid):
+    """門牌落在哪個里（l_*.js 的小格）。寫進 r["vill"]；查不到的不寫。"""
+    need = {lin.cell_of(grid, *r["at"]) for r in rows if "at" in r}
+    n, at = round(grid["tile"] / lin.STEP), {}
+    d = poi.out_dir(Path(root) / "data" / "site")
+    for ix, iy in {(x // n, y // n) for x, y in need}:
+        try:
+            s = (d / ("l_%d_%d.js" % (ix, iy))).read_text(encoding="utf-8")
+            doc = json.loads(s[s.index(",") + 1:s.rindex(")")])
+        except (OSError, ValueError):
+            continue
+        for city, area, vill, _nb, enc in doc["g"]:
+            if city != cid:
+                continue
+            c = 0
+            for x in enc.split(","):
+                c += int(x, 36)
+                at.setdefault((ix * n + c % doc["w"] - doc["m"], iy * n + c // doc["w"] - doc["m"]), Counter())[(area, vill)] += 1
+    for r in rows:
+        v = at.get(lin.cell_of(grid, *r["at"])) if "at" in r else None
+        v = [x for x in v or () if x[0] == r["area"]]          # 小格壓在界線上時，區要和門牌的一樣
+        if v:
+            r["vill"] = v[0][1]
+
+
+def levels(rows, until):
+    """行政區 d、地段 s、里 v 的行情：{層: {(區, 名稱): [緯, 經, [[型態, 筆數, 單價, 總價（近 1、3、5 年）], …]]}}；規則和 medians 相同。位置＝門牌的中位數。"""
+    since, out = [back(until // 100, y * 12) for y in (1, 3, 5)], {}
+    for lv, f in (("d", "area"), ("s", "sect"), ("v", "vill")):
+        g = {}
+        for r in rows:
+            if not r["pre"] and r["k"] < 7 and r["area"] != "新竹市" and r.get(f):
+                g.setdefault((r["area"], r[f]), []).append(r)
+        for key, v in g.items():
+            at = [r["at"] for r in v if "at" in r]
+            st = []
+            for k in sorted({r["k"] for r in v}):
+                row = [k]
+                for t in since:
+                    a = [r for r in v if r["k"] == k and r["ym"] > t]
+                    row += [len(a), mid([r["unit"] for r in a], 1), mid([r["total"] for r in a], 0)]
+                if row[7]:
+                    st.append(row)
+            if at and st:
+                out.setdefault(lv, {})[key] = [round(median(x[0] for x in at), 5), round(median(x[1] for x in at), 5), st]
+    return out
+
+
+def level_doc(works, names):
+    """各縣市的 levels() → 檔案內容"""
+    a, ai, out = [], {}, {lv: [] for lv in names}
+    for w in works:
+        for lv in names:
+            for (area, name), (la, lo, st) in sorted(w["lv"].get(lv, {}).items()):
+                i = ai.setdefault((w["city"], area), len(a))
+                if i == len(a):
+                    a.append([w["city"], area])
+                out[lv].append([i, name, la, lo, st])
+    return dict(out, a=a)
 
 
 def heat(tiles, until):
@@ -394,22 +506,22 @@ def heat(tiles, until):
         for (ix, iy), items in tiles.items():
             for (_, _, _, k), b in items.items():
                 key = (ix * s + min(b["dx"] // w, s - 1), iy * s + min(b["dy"] // w, s - 1), k)
-                g.setdefault(key, []).extend((r["ym"], r["total"] if k == 3 else r["unit"]) for r in b["rows"] if not r["pre"])
+                g.setdefault(key, []).extend((r["ym"], r["total"], r["unit"]) if k == 3 else (r["ym"], r["unit"], r["total"]) for r in b["rows"] if not r["pre"])
         rows = []
         for key, v in sorted(g.items()):
-            row = list(key)
+            row, alt = list(key), []
             for t in since:
-                a = [x for ym_, x in v if ym_ > t]
-                u = [x for x in a if x]
-                row += [len(a), _num(median(u) / 1e4, 0 if key[2] == 3 else 1) if len(u) >= FEW else 0]
+                a = [x for x in v if x[0] > t]
+                row += [len(a), mid([x[1] for x in a], 0 if key[2] == 3 else 1)]
+                alt.append(mid([x[2] for x in a], 1 if key[2] == 3 else 0))
             if row[7]:
-                rows.append(row)
+                rows.append(row + alt)
         out.append({"s": s, "r": rows})
     return {"lv": out}
 
 
 def tile_doc(key, items):
-    roads, ri, out = [], {}, []
+    roads, ri, out, cms = [], {}, [], {}
     for (d, road, no, k), b in sorted(items.items()):
         i = ri.get((d, road))
         if i is None:
@@ -417,7 +529,10 @@ def tile_doc(key, items):
             roads.append([d, road])
         rs = sorted(b["rows"], key=lambda r: (-r["day"], r["fl"] or 0, r["total"], r["ping"]))
         out.append([b["dy"], b["dx"], i, no, k, max(r["fls"] for r in rs), max(r["built"] for r in rs), 1 if b["near"] else 0, [deal(r) for r in rs]])
-    return {"k": key, "c": {k[0]: b["city"] for k, b in sorted(items.items(), key=lambda x: x[0][0])}, "roads": roads, "r": out}
+        c = Counter(r["cm"] for r in rs if r.get("cm")).most_common(1)
+        if c:
+            out[-1].append(cms.setdefault(c[0][0], len(cms) + 1))
+    return {"k": key, "g": list(cms), "c": {k[0]: b["city"] for k, b in sorted(items.items(), key=lambda x: x[0][0])}, "roads": roads, "r": out}
 
 
 def fetch_doors(root, src, get=doors.fetch):
@@ -451,7 +566,9 @@ def city_job(a):
     rows, drop["odd"] = price(rows)
     idx = unpack_doors(door_file(root, cid).read_text(encoding="utf-8"))
     tiles, stat = place(rows, cid, idx, grid)
-    return {"city": cid, "docs": tiles, "stat": stat, "drop": drop, "n": len(rows), "pre": sum(r["pre"] for r in rows), "med": medians(rows, until), "doors": made,
+    communities(cid, rows)
+    villages(root, cid, rows, grid)
+    return {"city": cid, "lv": levels(rows, until), "docs": tiles, "stat": stat, "drop": drop, "n": len(rows), "pre": sum(r["pre"] for r in rows), "med": medians(rows, until), "doors": made,
             "sec": round(time.time() - t0)}
 
 
@@ -484,6 +601,8 @@ def write(root, works, since, until, now):
         keep.add(fn)
         write_js(d / fn, tile_doc(k, items), "data/site/poi/" + fn)
     write_pair(d / "d_heat.json", heat({tuple(map(int, k.split("_"))): v for k, v in tiles.items()}, until), "data/site/poi/d_heat.json")    # .js 給地圖頁，.json 給 CRM 伺服器
+    write_pair(d / "d_area.json", level_doc(works, "ds"), "data/site/poi/d_area.json")
+    write_pair(d / "d_vill.json", level_doc(works, "v"), "data/site/poi/d_vill.json")
     for p in d.glob("d_*_*.js"):
         if p.name not in keep:
             p.unlink()
@@ -493,7 +612,7 @@ def write(root, works, since, until, now):
         cities[w["city"]] = {"name": doors.CITIES[w["city"]]["name"], "n": w["n"], "on_map": s["門牌"] + s["近似門牌"], "near": s["近似門牌"], "pre": w["pre"],
                              "dropped": w["drop"]["special"] + w["drop"]["odd"], "med": w["med"]}
     miss = [doors.CITIES[c]["name"] for c in CODE if c not in cities]       # 寫在來源說明裡：地圖上空白是還沒收錄，不是沒有成交
-    meta = {"version": 1, "updated": now.isoformat(timespec="seconds"), "asof": iso(until), "since": "%d-%02d" % (since // 100 + 1911, since % 100), "types": TYPES, "heat": 1,
+    meta = {"version": 1, "updated": now.isoformat(timespec="seconds"), "asof": iso(until), "since": "%d-%02d" % (since // 100 + 1911, since % 100), "types": TYPES, "heat": 1, "levels": 1,
             "n": n, "on_map": sum(c["on_map"] for c in cities.values()), "source": "內政部不動產成交案件實際資訊（實價登錄）" + ("；%s尚未收錄" % "、".join(miss) if miss else ""), "url": BASE, "license": "政府資料開放授權條款第 1 版",
             "note": "成交行情參考，不是估價。不含土地、單賣車位、預售屋買賣；親友等特殊交易與明顯異常的不列；預售時買、交屋才登記的看得到但不算進行情。"}
     write_js(d / "d_index.js", dict(meta, cities=cities), "data/site/poi/d_index.js")

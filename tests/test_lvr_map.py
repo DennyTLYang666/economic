@@ -40,6 +40,8 @@ def zipf(path, rows, codes="hafojd"):
             w.writerow({k: "english" for k in lvr.FIELDS})
             w.writerows(rows if c == "h" else [])
             z.writestr(c + "_lvr_land_a.csv", "\ufeff" + f.getvalue())
+            z.writestr(c + "_lvr_land_a_land.csv", "\ufeff" + ",".join(lvr.LAND) + "\nenglish,,,\n" + "".join(
+                "%s,道路段,1,09990000\n%s,測試段,20,01230001\n" % (r["編號"], r["編號"]) for r in (rows if c == "h" else [])))
     return str(path)
 
 
@@ -153,9 +155,43 @@ class Heat(unittest.TestCase):
                             ("桃園區", "乙路", "3", 0): self.box([self.r(11511, pre=True)], dx=0, dy=0)}}
         big, small = lvr.heat(tiles, 1151210)["lv"]
         self.assertEqual((big["s"], small["s"]), (4, 16))
-        self.assertEqual(small["r"], [[1329, 1359, 0, 2, 0, 4, 33, 5, 34],          # 同一格不同門牌合起來；預售時買的不算；不到 4 筆中位數寫 0
-                                      [1343, 1359, 3, 4, 1250, 4, 1250, 4, 1250]])   # 透天是總價（萬）；剛好在邊上的算在這個格子裡；只有預售的不列
+        self.assertEqual(small["r"], [[1329, 1359, 0, 2, 0, 4, 33, 5, 34, 0, 900, 900],          # 最後三欄是另一個中位數（這裡是總價）；同一格不同門牌合起來；預售時買的不算；不到 4 筆中位數寫 0
+                                      [1343, 1359, 3, 4, 1250, 4, 1250, 4, 1250, 10, 10, 10]])   # 透天是總價（萬）；剛好在邊上的算在這個格子裡；只有預售的不列
         self.assertEqual([r[:4] for r in big["r"]], [[332, 339, 0, 2], [335, 339, 3, 4]])
+
+
+class Levels(unittest.TestCase):
+    def row(self, i, **k):
+        return dict({"area": "桃園區", "sect": "測試段", "lot": "01230001", "k": 0, "built": 10001, "pre": False, "ym": 11503, "unit": 300000, "total": 9e6, "at": (25.0, 121.3), "id": i}, **k)
+
+    def test_communities(self):
+        v = [self.row(i) for i in range(4)] + [self.row(9, lot="01230002", built=10005)]                      # 子號不同、完工差幾個月：同一個
+        old = [self.row(20 + i, lot="01230003", built=8001) for i in range(4)]                                    # 同母地號、完工年不同：別的社區
+        far, few, house = self.row(30, at=(25.02, 121.3)), self.row(31, lot="05000000"), self.row(32, k=3)
+        lvr.communities("taoyuan", v + old + [far, few, house])
+        self.assertEqual(len({r["cm"] for r in v}), 1)
+        self.assertEqual(len({r["cm"] for r in v + old}), 2)
+        self.assertFalse([r["id"] for r in (far, few, house) if "cm" in r])                                      # 太遠、不到 4 筆、透天
+
+    def test_levels(self):
+        v = [self.row(i, unit=u * 1e4) for i, u in enumerate((28, 30, 32, 34))] + [self.row(5, pre=True, unit=9e5), self.row(6, k=3, ym=11203, unit=2e5, total=2e7)]
+        x = lvr.levels(v, 1151210)
+        self.assertEqual(x["d"][("桃園區", "桃園區")], [25.0, 121.3, [[0, 4, 31, 900, 4, 31, 900, 4, 31, 900], [3, 0, 0, 0, 0, 0, 0, 1, 0, 0]]])     # 預售不算；不到 4 筆沒有中位數
+        self.assertNotIn("v", x)
+
+    def test_villages(self):
+        from pipeline import lin
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t) / "data" / "site" / "poi"
+            d.mkdir(parents=True)
+            b = lin.Builder(GRID)
+            b.add("taoyuan", "桃園區", "測試里", 1, 25.0, 121.3)
+            (k, doc), = b.tiles().items()
+            name = k if isinstance(k, str) else "%d_%d" % k
+            (d / ("l_%s.js" % name)).write_text("window.ECO_JSONP&&window.ECO_JSONP(%s,%s);" % (json.dumps(name), json.dumps(doc)), encoding="utf-8")
+            v = [self.row(1), self.row(2, at=(25.01, 121.3)), self.row(3, area="中壢區")]
+            lvr.villages(t, "taoyuan", v, GRID)
+            self.assertEqual([r.get("vill") for r in v], ["測試里", None, None])
 
 
 class Whole(unittest.TestCase):
@@ -179,6 +215,12 @@ class Whole(unittest.TestCase):
             self.assertEqual((ix["lvr"]["asof"], ix["lvr"]["n"], len(ix["lvr"]["tiles"])), ("2026-12-10", 20, 1))
             self.assertEqual(ix["lvr"]["heat"], 1)
             self.assertIn(b'"lv":[{"s":4,"r":[[', (d / "d_heat.js").read_bytes())
+            self.assertIn(b'ECO_JSONP("data/site/poi/d_heat.json"', (d / "d_heat.js").read_bytes())        # 地圖用這個名稱對回傳，改了地圖就讀不到（2026-12-28 出過錯）
+            self.assertEqual(ix["lvr"]["levels"], 1)
+            a = json.loads((d / "d_area.json").read_text(encoding="utf-8"))
+            self.assertEqual((a["a"], a["d"][0][:2], a["s"][0][:2]), ([["taoyuan", "桃園區"]], [0, "桃園區"], [0, "測試段"]))       # 地號取移轉面積最大的，不是道路
+            self.assertEqual(a["s"][0][4], [[0, 20, 30, 900, 20, 30, 900, 20, 30, 900]])
+            self.assertEqual(json.loads((d / "d_vill.json").read_text(encoding="utf-8"))["v"], [])                   # 沒有里的資料就是空的
             f = d / ("d_%s.js" % ix["lvr"]["tiles"][0])
             before = f.read_bytes()
             self.assertIn(b"window.ECO_JSONP", before)

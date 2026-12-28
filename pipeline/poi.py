@@ -747,7 +747,7 @@ def write_index(d, cfg, tiles, now):
     doc["search"] = {"files": files, "n": sum(f["n"] for f in files), "note": "店名搜尋索引（一個區域一份；搜尋時先載查詢點所在的那份）"}
     lvr = lvr_area(d)
     if lvr:
-        doc["lvr"] = {k: lvr[k] for k in ("asof", "since", "updated", "n", "on_map", "source", "url", "license", "note", "types", "heat", "tiles") if k in lvr}   # heat：有 d_heat.js（熱力圖）；tiles：有 d_<ix>_<iy>.js（實價登錄）的格子；各區行情在 d_index.js
+        doc["lvr"] = {k: lvr[k] for k in ("asof", "since", "updated", "n", "on_map", "source", "url", "license", "note", "types", "heat", "levels", "tiles") if k in lvr}   # heat：有 d_heat.js（熱力圖）；levels：有 d_area.js、d_vill.js（各層行情）；tiles：有 d_<ix>_<iy>.js（實價登錄）的格子；各區行情在 d_index.js
     area = map_area(d)
     if area:
         doc["area"] = {"cities": area["cities"], "updated": area["updated"], "lin": sorted(area["tiles"], key=split_key),
