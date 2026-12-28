@@ -189,6 +189,38 @@ class Whole(unittest.TestCase):
             self.assertIn("沿用上一版", out.getvalue())
             self.assertEqual(f.read_bytes(), before)
 
+    def test_no_doors(self):
+        """repo 還沒有門牌索引（GitHub 第一次跑）：抓得到的縣市做，抓不到的跳過並寫在來源說明；全部抓不到才失敗"""
+        with tempfile.TemporaryDirectory() as t:
+            root, src = Path(t) / "r", Path(t) / "s"
+            (root / "config").mkdir(parents=True)
+            shutil.copy(ROOT / "config" / "poi.json", root / "config")
+            (src / "lvr").mkdir(parents=True)
+            zipf(src / "lvr" / "u.zip", [raw(i) for i in range(20)])
+            (src / "lvr" / "files.json").write_text('["u.zip"]', encoding="utf-8")
+            (root / "data" / "site" / "poi").mkdir(parents=True)
+            run = ["--root", str(root), "--src", str(src), "--workers", "1"]
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(lvr.main(run), 1)
+            asked = []
+
+            def get(cid, d, budget=0):
+                asked.append(cid)
+                if cid != "taoyuan":
+                    raise SourceError("連不上")
+                f = lvr.door_file(root, cid)
+                f.parent.mkdir(parents=True)
+                f.write_text(lvr.pack_doors(Place.IDX), encoding="utf-8")
+            with redirect_stdout(io.StringIO()):
+                bad = lvr.fetch_doors(root, src, get)
+                self.assertEqual(lvr.main(run), 0)
+                self.assertEqual((len(asked), len(bad)), (6, 5))
+                lvr.fetch_doors(root, src, get)
+            self.assertEqual(asked[6:].count("taoyuan"), 0)       # 有索引的不再抓
+            meta = json.loads((root / "data" / "series" / lvr.META).read_text(encoding="utf-8"))
+            self.assertEqual(meta["n"], 20)
+            self.assertTrue(meta["source"].endswith("；臺北市、新北市、新竹市、新竹縣、臺南市尚未收錄"), meta["source"])
+
     def test_fetch(self):
         html = "".join('<option value="%dS%d">' % (y, q) for y in range(110, 116) for q in (1, 2, 3, 4) if (y, q) < (115, 4)) + "downloadLast('20261201') downloadLast('20261211')"
         with tempfile.TemporaryDirectory() as t:

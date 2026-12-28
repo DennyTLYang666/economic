@@ -1,7 +1,8 @@
 name: 更新實價登錄（每 10 天）
 
 # 內政部每月 1、11、21 日發布；隔天抓近 5 年整批重做 data/site/poi/d_*.js，只 commit 資料。
-# 門牌定位用 repo 裡的 data/series/doors/（不下載門牌檔）。抓不到或筆數明顯變少：不更新、沿用上一版，這支會顯示失敗。
+# 門牌定位用 repo 裡的 data/series/doors/；還沒有索引的縣市這裡會下載門牌檔來做（第一次約 400 MB），之後由每月的 update-map.yml 更新。
+# 門牌檔抓不到的縣市先跳過，執行結果頁有黃色警告（新竹市、新竹縣的主機擋國外 IP）。實登抓不到或筆數明顯變少：不更新、沿用上一版，這支會顯示失敗。
 # 存回後呼叫 update.yml（mode=auto）部署。不要在這裡或另外寫部署流程。
 on:
   schedule:
@@ -19,7 +20,7 @@ concurrency:
 jobs:
   lvr:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:

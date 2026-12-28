@@ -7,6 +7,7 @@
 來源：內政部不動產成交案件實際資訊（實價登錄）開放資料，每月 1、11、21 日發布；政府資料開放授權條款第 1 版。
 定位：門牌對 data/series/doors/<縣市>.txt（由 doors.py 的門牌檔做成的精簡索引），不送任何地址到外部服務。
   <src>/addr/ 有門牌原始檔的縣市會順便重做索引；沒有就用 repo 裡的。
+  repo 裡還沒有索引的縣市，--fetch 會下載門牌檔來做；抓不到（有的縣市主機擋國外 IP）就先跳過那個縣市，來源說明會寫「尚未收錄」。
 
 規則（和 CRM 的實登行情同一套口徑）：
   * 只收有建物的買賣；土地、單賣車位沒有門牌，不收。預售屋買賣（b 檔）只寫「某路附近」，不收。
@@ -26,6 +27,7 @@
 """
 import argparse
 import csv
+import http.client
 import io
 import json
 import math
@@ -418,6 +420,25 @@ def tile_doc(key, items):
     return {"k": key, "c": {k[0]: b["city"] for k, b in sorted(items.items(), key=lambda x: x[0][0])}, "roads": roads, "r": out}
 
 
+def fetch_doors(root, src, get=doors.fetch):
+    """還沒有門牌索引的縣市：下載門牌檔到 <src>/addr（city_job 會做成索引）。回傳抓不到的說明；已有索引的不抓，由每月的 mapbuild 更新。"""
+    bad = []
+    for cid in CODE:
+        if door_file(root, cid).exists():
+            continue
+        name = doors.CITIES[cid]["name"]
+        log("下載門牌：" + name)
+        try:
+            get(cid, Path(src) / "addr", budget=1200)      # 臺南的主機很慢：2026-12-24 在 GitHub 上 600 秒只抓到 53 MB
+        except (SourceError, OSError, http.client.HTTPException, ValueError, KeyError, StopIteration) as e:
+            bad.append("%s 的門牌檔抓不到，這次沒有收錄：%s" % (name, (str(e) or type(e).__name__)[:160]))
+    return bad
+
+
+def has_doors(root, src, cid):
+    return door_file(root, cid).exists() or all((Path(src) / "addr" / f).exists() for f in doors.CITIES[cid]["files"])
+
+
 def city_job(a):
     """（子行程）一個縣市"""
     cid, root, src, zips, grid, since, until = a
@@ -471,8 +492,9 @@ def write(root, works, since, until, now):
         s = w["stat"]
         cities[w["city"]] = {"name": doors.CITIES[w["city"]]["name"], "n": w["n"], "on_map": s["門牌"] + s["近似門牌"], "near": s["近似門牌"], "pre": w["pre"],
                              "dropped": w["drop"]["special"] + w["drop"]["odd"], "med": w["med"]}
+    miss = [doors.CITIES[c]["name"] for c in CODE if c not in cities]       # 寫在來源說明裡：地圖上空白是還沒收錄，不是沒有成交
     meta = {"version": 1, "updated": now.isoformat(timespec="seconds"), "asof": iso(until), "since": "%d-%02d" % (since // 100 + 1911, since % 100), "types": TYPES, "heat": 1,
-            "n": n, "on_map": sum(c["on_map"] for c in cities.values()), "source": "內政部不動產成交案件實際資訊（實價登錄）", "url": BASE, "license": "政府資料開放授權條款第 1 版",
+            "n": n, "on_map": sum(c["on_map"] for c in cities.values()), "source": "內政部不動產成交案件實際資訊（實價登錄）" + ("；%s尚未收錄" % "、".join(miss) if miss else ""), "url": BASE, "license": "政府資料開放授權條款第 1 版",
             "note": "成交行情參考，不是估價。不含土地、單賣車位、預售屋買賣；親友等特殊交易與明顯異常的不列；預售時買、交屋才登記的看得到但不算進行情。"}
     write_js(d / "d_index.js", dict(meta, cities=cities), "data/site/poi/d_index.js")
     atomic_write(Path(root) / "data" / "series" / META, json.dumps(dict(meta, tiles=sorted(tiles, key=poi.split_key)), ensure_ascii=False, separators=(",", ":")))
@@ -499,11 +521,15 @@ def main(argv=None):
     try:
         if a.fetch:
             log("下載完成：%d 個檔" % len(fetch(src)))
+            for m in fetch_doors(root, src):
+                log("::warning::" + m)       # GitHub Actions 會列在執行結果頁
         names = json.loads((src / "lvr" / "files.json").read_text(encoding="utf-8"))
         zips = [str(src / "lvr" / n) for n in sorted(names)]       # s 季 → t 各期 → u 本期：後面的蓋前面的
         until = asof(zips)
         since = back(until // 100, YEARS * 12)
-        order = ("newtaipei", "taoyuan", "tainan", "taipei", "hsinchu_county", "hsinchu_city")
+        order = [c for c in ("newtaipei", "taoyuan", "tainan", "taipei", "hsinchu_county", "hsinchu_city") if has_doors(root, src, c)]
+        if not order:
+            raise SourceError("沒有任何縣市的門牌索引（data/series/doors/），門牌檔也抓不到")
         works = []
         with ProcessPoolExecutor(max(1, a.workers)) as ex:
             for w in ex.map(city_job, [(c, str(root), str(src), zips, cfg["grid"], since, until) for c in order]):
